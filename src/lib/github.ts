@@ -257,127 +257,31 @@ export async function createBlogFromTemplate(
   return data.full_name
 }
 
-export async function installTheme(
+// 触发模板仓库里配置的 setup.yml 工作流
+export async function triggerSetupWorkflow(
   cfg: RepoConfig,
   repoName: string,
-  theme: ThemeOption,
+  themeId: string,
 ): Promise<void> {
-  const repoCfg = { ...cfg, repo: repoName }
-  const branch = 'dev' // 目标分支
-
-  // 1. 获取当前分支的 head commit
-  const refRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/ref/heads/${branch}`, { headers: headers(cfg.token) })
-  await handle(refRes)
-  const ref = await refRes.json()
-  const latestCommitSha = ref.object.sha
-
-  // 2. 获取当前 commit 的 tree
-  const commitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits/${latestCommitSha}`, { headers: headers(cfg.token) })
-  await handle(commitRes)
-  const commit = await commitRes.json()
-  const baseTreeSha = commit.tree.sha
-
-  const newTree: any[] = []
-
-  const fullTreeRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/trees/${baseTreeSha}?recursive=1`, { headers: headers(cfg.token) })
-  const fullTreeData = await fullTreeRes.json()
-  const oldFiles = fullTreeData.tree || []
-  
-  // 👇 把原来的 `themes/${theme.id}/` 改成 `themes/`，全量清理
-  const targetPrefix = `themes/`
-  const toDelete = oldFiles.filter((f: any) => f.path.startsWith(targetPrefix))
-  
-  toDelete.forEach((f: any) => {
-    // 将旧文件加入新树，sha 设为 null 表示删除
-    newTree.push({
-      path: f.path,
-      mode: f.mode,
-      type: f.type,
-      sha: null 
-    })
-  })
-
-  // 3. 准备新的 _config.yml 改动
-  const { content: configContent } = await readFile(repoCfg, '_config.yml')
-  const newConfigContent = configContent.replace(/^theme:\s*.*$/m, `theme: ${theme.id}`)
-  const configBlobRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/blobs`, {
-    method: 'POST',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: newConfigContent, encoding: 'utf-8' }),
-  })
-  await handle(configBlobRes)
-  const configBlob = await configBlobRes.json()
-  newTree.push({ path: '_config.yml', mode: '100644', type: 'blob', sha: configBlob.sha })
-
-  // 4. 下载新主题文件并在目标仓库创建 blob
-  if (theme.repo) {
-    const themeBranch = theme.branch || 'master'
-    const themeTreeRes = await fetch(
-      `https://api.github.com/repos/${theme.repo}/git/trees/${themeBranch}?recursive=1`,
-      { headers: headers(cfg.token) },
-    )
-    await handle(themeTreeRes)
-    const themeTreeData = (await themeTreeRes.json()).tree as any[]
-    const files = themeTreeData.filter(e => e.type === 'blob' && !e.path.startsWith('.'))
-
-    // 并发下载与上传
-    for (let i = 0; i < files.length; i += 10) {
-      const chunk = files.slice(i, i + 10)
-      await Promise.all(
-        chunk.map(async (file: any) => {
-          const blobRes = await fetch(`https://api.github.com/repos/${theme.repo}/git/blobs/${file.sha}`, { headers: headers(cfg.token) })
-          await handle(blobRes)
-          const blob = await blobRes.json()
-          
-          const createBlobRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/blobs`, {
-            method: 'POST',
-            headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: blob.content, encoding: 'base64' }),
-          })
-          await handle(createBlobRes)
-          const newBlob = await createBlobRes.json()
-          
-          newTree.push({
-            path: `themes/${theme.id}/${file.path}`,
-            mode: '100644',
-            type: 'blob',
-            sha: newBlob.sha,
-          })
-        })
-      )
-    }
-  }
-
-  // 5. 创建新的 Tree
-  const createTreeRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/trees`, {
-    method: 'POST',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ base_tree: baseTreeSha, tree: newTree }),
-  })
-  await handle(createTreeRes)
-  const newTreeObj = await createTreeRes.json()
-
-  // 6. 创建 Commit
-  const createCommitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits`, {
+  const url = `${API}/repos/${cfg.owner}/${repoName}/actions/workflows/setup.yml/dispatches`
+  const res = await fetch(url, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message: `feat: 覆盖安装主题 ${theme.id}`,
-      tree: newTreeObj.sha,
-      parents: [latestCommitSha],
+      ref: 'dev', // 必须在源码分支上触发
+      inputs: {
+        theme: themeId,
+      },
     }),
   })
-  await handle(createCommitRes)
-  const newCommit = await createCommitRes.json()
-
-  // 7. 更新分支的 Head 指向新的 Commit
-  const updateRefRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs/heads/${branch}`, {
-    method: 'PATCH',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sha: newCommit.sha }),
-  })
-  await handle(updateRefRes)
+  // 注意：触发成功通常返回 204 No Content，所以不需要 res.json()
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.message || `触发工作流失败: HTTP ${res.status}`)
+  }
 }
+
+// 保留 setupRepoAfterCreate，但最好放在工作流跑完之后由用户或后台慢慢处理
 export async function setupRepoAfterCreate(
   cfg: RepoConfig,
   repoName: string,
@@ -389,26 +293,21 @@ export async function setupRepoAfterCreate(
     body: JSON.stringify({ default_workflow_permissions: 'write' }),
   })
 
-  // 2. 配置 Pages（先查再建/改，防止 422 冲突）
+  // 2. 配置 Pages（先查再建/改）
   const pagesUrl = `${API}/repos/${cfg.owner}/${repoName}/pages`
-  
-  // 查询是否已有 Pages
   const checkRes = await fetch(pagesUrl, { headers: headers(cfg.token) })
-  
   const bodyData = JSON.stringify({
     build_type: 'legacy',
     source: { branch: 'main', path: '/' },
   })
 
   if (checkRes.status === 404) {
-    // 如果没建过，则新建
     await fetch(pagesUrl, {
       method: 'POST',
       headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
       body: bodyData,
     })
   } else if (checkRes.ok) {
-    // 如果已经有了，则更新（PUT 请求）
     await fetch(pagesUrl, {
       method: 'PUT',
       headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
@@ -417,12 +316,12 @@ export async function setupRepoAfterCreate(
   }
 }
 
-// 为了保证在刚创建仓库时，分支不报 404，我们需要等待分支生成
+// 等待仓库分支生成
 export async function waitForRepoReady(cfg: RepoConfig, repoName: string): Promise<void> {
   for (let i = 0; i < 5; i++) {
     const url = `${API}/repos/${cfg.owner}/${repoName}/git/trees/${cfg.branch || 'dev'}`
     const res = await fetch(url, { headers: headers(cfg.token) })
     if (res.ok) return
-    await new Promise((r) => setTimeout(r, 1500)) // 每次等 1.5 秒
+    await new Promise((r) => setTimeout(r, 1500))
   }
 }

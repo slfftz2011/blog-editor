@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { RepoConfig } from '../types'
-import { createBlogFromTemplate, installTheme, setupRepoAfterCreate, waitForRepoReady } from '../lib/github'
+import { createBlogFromTemplate, triggerSetupWorkflow, waitForRepoReady } from '../lib/github'
 import { THEME_MARKET, ThemeOption } from '../data/themes'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -18,12 +18,10 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
   const [owner, setOwner] = useState(initial?.owner || '')
   const [token, setToken] = useState(initial?.token || '')
   const [repoName, setRepoName] = useState(initial?.repo || 'my-blog')
-  const [selectedTheme, setSelectedTheme] = useState<ThemeOption>(THEME_MARKET[1]) // 默认选 Butterfly
+  const [selectedTheme, setSelectedTheme] = useState<ThemeOption>(THEME_MARKET[1])
   
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  
-  // 👇 开发者选项开关
   const [isDevMode, setIsDevMode] = useState(false)
 
   async function handleCreate() {
@@ -49,29 +47,23 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
         pagesBaseUrl: `https://${owner.trim()}.github.io`,
       } as RepoConfig
 
+      // 1. 如果是正常流程，先新建仓库
       if (!isDevMode) {
-        // 正常流程：新建仓库
         toast.show('正在创建仓库…', 'info')
         await createBlogFromTemplate(tmpConfig, safeName)
-        toast.show('等待仓库初始化…', 'info')
-        await waitForRepoReady(tmpConfig, safeName)
       } else {
-        // 开发者流程：跳过新建，直接等待现有仓库就绪
-        toast.show('开发者模式：直接覆盖现有仓库…', 'info')
-        await waitForRepoReady(tmpConfig, safeName)
+        toast.show('开发者模式：直接使用现有仓库…', 'info')
       }
 
-      // 1. 安装主题 (Git Tree API 会直接覆盖现有文件)
-      if (selectedTheme.id !== 'landscape') {
-        toast.show(`正在写入主题 ${selectedTheme.name}…`, 'info')
-        await installTheme(tmpConfig, safeName, selectedTheme)
-      }
+      // 2. 等待分支生成（防止 Action 触发失败）
+      toast.show('等待仓库就绪…', 'info')
+      await waitForRepoReady(tmpConfig, safeName)
 
-      // 2. 配置 Pages 和权限
-      toast.show('正在配置 Pages…', 'info')
-      await setupRepoAfterCreate(tmpConfig, safeName)
+      // 3. 触发 GitHub Actions 自动装配环境
+      toast.show('正在通知 GitHub 配置环境与主题…', 'info')
+      await triggerSetupWorkflow(tmpConfig, safeName, selectedTheme.id)
 
-      toast.show('操作成功！', 'success')
+      toast.show('建站成功！请在 GitHub Actions 中查看构建进度（约 1~2 分钟）', 'success')
       onCreated(tmpConfig)
     } catch (e: any) {
       setError(e.message)
@@ -93,7 +85,7 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
 
         <div className="card">
           <p className="text-secondary text-sm" style={{ marginBottom: 'var(--space-4)' }}>
-            基于模板生成新仓库，并自动配置主题与 Pages。
+            基于模板生成新仓库，并通过 GitHub Actions 自动安装主题与依赖。
           </p>
 
           <div className="field">
@@ -119,7 +111,6 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
             </select>
           </div>
 
-          {/* 👇 开发者选项折叠面板 */}
           <details style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', background: 'var(--surface-hover)', borderRadius: 'var(--radius-sm)' }}>
             <summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--text-secondary)', outline: 'none' }}>
               <FontAwesomeIcon icon={faCode} /> 开发者选项
