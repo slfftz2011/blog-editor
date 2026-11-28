@@ -310,20 +310,23 @@ export async function setupRepoAfterCreate(
 }
 
 export async function initHexoRepo(cfg: RepoConfig, repoName: string): Promise<void> {
-  // 1. 创建完全空的仓库（千万不要 auto_init，我们要自己造第一桶金）
+  // 1. 创建仓库，auto_init: true 保证生成初始 main 分支
   const createRes = await fetch(`${API}/user/repos`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name: repoName,
       private: false,
-      auto_init: false, // 👈 保持全空
+      auto_init: true, 
     }),
   })
   await handle(createRes)
 
-  // 2. 准备核心基础文件（完全内置）
-  const baseFiles: Record<string, string> = {
+  // 等待 2 秒让 GitHub 后台准备好 main 分支的初始 commit
+  await new Promise((r) => setTimeout(r, 2000))
+
+  // 2. 准备文件：拆分为普通文件和工作流文件
+  const normalFiles: Record<string, string> = {
     '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n',
     '_config.yml': `title: My Blog
 subtitle: ''
@@ -344,7 +347,9 @@ tags:
 ---
 欢迎使用 BlogEditor 一键生成的 Hexo 博客！
 `,
-    // 内置 Setup 工作流
+  }
+
+  const workflowFiles: Record<string, string> = {
     '.github/workflows/setup.yml': `name: Setup Blog Environment
 on:
   workflow_dispatch:
@@ -388,7 +393,6 @@ jobs:
           git commit -m "chore: auto setup theme"
           git push
 `,
-    // 内置 Deploy 工作流
     '.github/workflows/deploy.yml': `name: Deploy Blog
 on:
   push:
@@ -417,57 +421,26 @@ jobs:
 `
   }
 
-  // 3. 批量上传文件创建 Blobs
-  const tree: any[] = []
-  for (const [path, content] of Object.entries(baseFiles)) {
-    const blobRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/blobs`, {
-      method: 'POST',
-      headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content, encoding: 'utf-8' }),
-    })
-    await handle(blobRes)
-    const blob = await blobRes.json()
-    tree.push({ path, mode: '100644', type: 'blob', sha: blob.sha })
+  // 3. 使用最稳定的 Contents API 逐个上传文件到 dev 分支
+  // （如果 dev 不存在，GitHub 会自动基于 main 创建 dev）
+  const repoCfg = { ...cfg, repo: repoName, branch: 'dev' }
+  
+  // 先传普通文件，此时还没有任何工作流，不会触发构建
+  for (const [path, content] of Object.entries(normalFiles)) {
+    await writeFile(repoCfg, path, content, `init: add ${path}`)
   }
 
-  // 4. 创建全新的 Tree（不传 base_tree，因为原仓库是空的）
-  const treeRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/trees`, {
-    method: 'POST',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tree }),
-  })
-  await handle(treeRes)
-  const treeObj = await treeRes.json()
-
-  // 5. 创建初始 Commit（没有 parent）
-  const newCommitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits`, {
-    method: 'POST',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: 'init: Hexo base structure',
-      tree: treeObj.sha,
-    }),
-  })
-  await handle(newCommitRes)
-  const newCommitObj = await newCommitRes.json()
-
-  // 6. 直接创建 dev 分支指向这个 commit
-  const devRefRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs`, {
-    method: 'POST',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ref: 'refs/heads/dev',
-      sha: newCommitObj.sha,
-    }),
-  })
-  await handle(devRefRes)
-
-  // 7. 将默认分支设为 dev
+  // 4. 将默认分支设为 dev (提前设置，确保后续触发使用正确分支)
   await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
     method: 'PATCH',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ default_branch: 'dev' }),
   })
+
+  // 5. 最后再传工作流文件，防止写入其他文件时触发
+  for (const [path, content] of Object.entries(workflowFiles)) {
+    await writeFile(repoCfg, path, content, `init: add ${path}`)
+  }
 
   // 留出 2 秒给 GitHub 建立后台索引，确保后续触发工作流能找到文件
   await new Promise((r) => setTimeout(r, 2000))
