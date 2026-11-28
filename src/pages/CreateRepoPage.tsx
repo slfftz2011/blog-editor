@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { RepoConfig } from '../types'
-import { createBlogFromTemplate, triggerSetupWorkflow, waitForRepoReady, installWorkflows, setupRepoAfterCreate } from '../lib/github'
+import { initHexoRepo, triggerSetupWorkflow, setupRepoAfterCreate } from '../lib/github'
 import { THEME_MARKET, ThemeOption } from '../data/themes'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -34,29 +34,34 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
     setLoading(true)
     setError(null)
     try {
-      // 1. 新建仓库
+      const tmpConfig: RepoConfig = {
+        ...(initial || {}),
+        owner: owner.trim(),
+        token: token.trim(),
+        repo: safeName,
+        branch: 'dev',
+        root: `/${safeName}/`,
+        postsPath: 'source/_posts',
+        imageDir: 'source/images',
+        imageUrlPrefix: '/img',
+        pagesBaseUrl: `https://${owner.trim()}.github.io/${safeName}`,
+      } as RepoConfig
+
       if (!isDevMode) {
-        toast.show('正在创建仓库…', 'info')
-        await createBlogFromTemplate(tmpConfig, safeName)
+        toast.show('正在创建仓库并推入基础骨架…', 'info')
+        await initHexoRepo(tmpConfig, safeName)
       } else {
         toast.show('开发者模式：使用现有仓库…', 'info')
       }
 
-      // 2. 等待基础文件就绪
-      toast.show('等待仓库就绪…', 'info')
-      await waitForRepoReady(tmpConfig, safeName)
-
-      // 3. 强制写入工作流文件（解决 GitHub 抽风不复制的问题）
-      toast.show('正在配置工作流…', 'info')
-      await installWorkflows(tmpConfig, safeName)
-
-      // 4. 配置 Pages 和权限（可以提前配好，免得报错）
+      // 配置 Pages 和 Actions 权限
+      toast.show('正在配置 Pages 权限…', 'info')
       await setupRepoAfterCreate(tmpConfig, safeName)
 
-      // 稍微等一下让 GitHub 索引新文件
+      // 等待 2 秒让 GitHub 后台索引新的 workflow 文件
       await new Promise(r => setTimeout(r, 2000))
 
-      // 5. 触发 Setup 工作流
+      // 触发 Setup 工作流
       toast.show('正在配置主题环境，请稍候…', 'info')
       await triggerSetupWorkflow(tmpConfig, safeName, selectedTheme.id)
 
@@ -82,7 +87,7 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
 
         <div className="card">
           <p className="text-secondary text-sm" style={{ marginBottom: 'var(--space-4)' }}>
-            基于模板生成新仓库，并通过 GitHub Actions 自动安装主题与依赖。
+            直接创建全新的 Hexo 基础仓库，并通过 GitHub Actions 自动安装主题与依赖。
           </p>
 
           <div className="field">
