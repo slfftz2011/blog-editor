@@ -18,11 +18,21 @@ async function handle(res: Response): Promise<Response> {
   let msg = `HTTP ${res.status}`
   try {
     const data = await res.json()
-    msg = data.message || msg
+    // 如果 GitHub 返回了具体的 message 和 documentation_url，直接显示
+    if (data.message) msg = data.message
+    if (data.errors) msg += ` (${JSON.stringify(data.errors)})`
   } catch {}
+  
   if (res.status === 401) msg = '认证失败：PAT 无效或已过期'
-  else if (res.status === 403) msg = '权限不足：确认 PAT 有该仓库 Contents 读写权限'
+  else if (res.status === 403) {
+    if (msg.includes('rate limit')) {
+      msg = 'GitHub API 触发限流，请稍后再试'
+    } else {
+      msg = `权限不足: ${msg}。请检查 Token 是否有 Contents 和 Workflow 写入权限。`
+    }
+  }
   else if (res.status === 404) msg = '仓库或路径不存在'
+  
   throw new Error(msg)
 }
 
