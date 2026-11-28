@@ -263,21 +263,35 @@ export async function triggerSetupWorkflow(
   repoName: string,
   themeId: string,
 ): Promise<void> {
+  // 1. 确保 Actions 被启用（新仓库默认可能禁用了）
+  await fetch(`${API}/repos/${cfg.owner}/${repoName}/actions/permissions`, {
+    method: 'PUT',
+    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  })
+
+  // 2. 等待 1.5 秒，让 GitHub 后端的索引同步（防止报 404 找不到 workflow）
+  await new Promise((r) => setTimeout(r, 1500))
+
+  // 3. 获取仓库默认分支
+  const repoRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}`, { headers: headers(cfg.token) })
+  const repoData = await repoRes.json()
+  const defaultBranch = repoData.default_branch || 'dev'
+
+  // 4. 触发 setup.yml
   const url = `${API}/repos/${cfg.owner}/${repoName}/actions/workflows/setup.yml/dispatches`
   const res = await fetch(url, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      ref: 'dev', // 必须在源码分支上触发
-      inputs: {
-        theme: themeId,
-      },
+      ref: defaultBranch,
+      inputs: { theme: themeId },
     }),
   })
-  // 注意：触发成功通常返回 204 No Content，所以不需要 res.json()
+
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.message || `触发工作流失败: HTTP ${res.status}`)
+    throw new Error(data.message || `触发工作流失败，请确保 PAT 拥有 workflow 权限。`)
   }
 }
 

@@ -39,12 +39,12 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
         owner: owner.trim(),
         token: token.trim(),
         repo: safeName,
-        branch: 'dev',
-        root: '/',
+        branch: 'dev', // 源码分支
+        root: `/${safeName}/`,
         postsPath: 'source/_posts',
         imageDir: 'source/images',
         imageUrlPrefix: '/img',
-        pagesBaseUrl: `https://${owner.trim()}.github.io`,
+        pagesBaseUrl: `https://${owner.trim()}.github.io/${safeName}`,
       } as RepoConfig
 
       // 1. 如果是正常流程，先新建仓库
