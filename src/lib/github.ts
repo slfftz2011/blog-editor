@@ -339,3 +339,114 @@ export async function waitForRepoReady(cfg: RepoConfig, repoName: string): Promi
     await new Promise((r) => setTimeout(r, 1500))
   }
 }
+
+export async function installWorkflows(cfg: RepoConfig, repoName: string): Promise<void> {
+  const repoCfg = { ...cfg, repo: repoName }
+
+  // 内置 Setup 工作流
+  const setupYml = `name: Setup Blog Environment
+
+on:
+  workflow_dispatch:
+    inputs:
+      theme:
+        description: 'Theme to install'
+        required: true
+        default: 'butterfly'
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Fix Config Root and URL
+        run: |
+          REPO_NAME="\${{ github.event.repository.name }}"
+          OWNER="\${{ github.repository_owner }}"
+          sed -i "s|^url:.*|url: https://\${OWNER}.github.io/\${REPO_NAME}|g" _config.yml
+          sed -i "s|^root:.*|root: /\${REPO_NAME}/|g" _config.yml
+
+      - name: Init Hexo & Install Theme
+        run: |
+          npx hexo init temp-blog
+          cp temp-blog/package.json .
+          rm -rf temp-blog
+          npm install hexo-renderer-pug hexo-renderer-stylus --save
+          
+          THEME="\${{ github.event.inputs.theme }}"
+          if [ "\$THEME" = "butterfly" ]; then
+            git clone -b master https://github.com/jerryc127/hexo-theme-butterfly.git themes/butterfly
+            sed -i 's/^theme: .*/theme: butterfly/' _config.yml
+          elif [ "\$THEME" = "fluid" ]; then
+            git clone -b master https://github.com/fluid-dev/hexo-theme-fluid.git themes/fluid
+            sed -i 's/^theme: .*/theme: fluid/' _config.yml
+          elif [ "\$THEME" = "next" ]; then
+            git clone -b master https://github.com/next-theme/hexo-theme-next.git themes/next
+            sed -i 's/^theme: .*/theme: next/' _config.yml
+          fi
+
+      - name: Commit and Push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore: auto setup blog with theme and fix root"
+          git push
+`
+
+  // 内置 Deploy 工作流（增加了并发控制，防止连续提交时堵塞）
+  const deployYml = `name: Deploy Blog
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        run: |
+          npx hexo clean
+          npx hexo generate
+
+      - name: Deploy to main
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: \${{ secrets.GITHUB_TOKEN }}
+          publish_branch: main
+          publish_dir: ./public
+`
+
+  // 将文件推送到目标仓库
+  await writeFile(repoCfg, '.github/workflows/setup.yml', setupYml, 'ci: add setup workflow')
+  await writeFile(repoCfg, '.github/workflows/deploy.yml', deployYml, 'ci: add deploy workflow')
+}

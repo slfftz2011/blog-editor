@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { RepoConfig } from '../types'
-import { createBlogFromTemplate, triggerSetupWorkflow, waitForRepoReady } from '../lib/github'
+import { createBlogFromTemplate, triggerSetupWorkflow, waitForRepoReady, installWorkflows, setupRepoAfterCreate } from '../lib/github'
 import { THEME_MARKET, ThemeOption } from '../data/themes'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -34,36 +34,33 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
     setLoading(true)
     setError(null)
     try {
-      const tmpConfig: RepoConfig = {
-        ...(initial || {}),
-        owner: owner.trim(),
-        token: token.trim(),
-        repo: safeName,
-        branch: 'dev', // 源码分支
-        root: `/${safeName}/`,
-        postsPath: 'source/_posts',
-        imageDir: 'source/images',
-        imageUrlPrefix: '/img',
-        pagesBaseUrl: `https://${owner.trim()}.github.io/${safeName}`,
-      } as RepoConfig
-
-      // 1. 如果是正常流程，先新建仓库
+      // 1. 新建仓库
       if (!isDevMode) {
         toast.show('正在创建仓库…', 'info')
         await createBlogFromTemplate(tmpConfig, safeName)
       } else {
-        toast.show('开发者模式：直接使用现有仓库…', 'info')
+        toast.show('开发者模式：使用现有仓库…', 'info')
       }
 
-      // 2. 等待分支生成（防止 Action 触发失败）
+      // 2. 等待基础文件就绪
       toast.show('等待仓库就绪…', 'info')
       await waitForRepoReady(tmpConfig, safeName)
 
-      // 3. 触发 GitHub Actions 自动装配环境
-      toast.show('正在通知 GitHub 配置环境与主题…', 'info')
+      // 3. 强制写入工作流文件（解决 GitHub 抽风不复制的问题）
+      toast.show('正在配置工作流…', 'info')
+      await installWorkflows(tmpConfig, safeName)
+
+      // 4. 配置 Pages 和权限（可以提前配好，免得报错）
+      await setupRepoAfterCreate(tmpConfig, safeName)
+
+      // 稍微等一下让 GitHub 索引新文件
+      await new Promise(r => setTimeout(r, 2000))
+
+      // 5. 触发 Setup 工作流
+      toast.show('正在配置主题环境，请稍候…', 'info')
       await triggerSetupWorkflow(tmpConfig, safeName, selectedTheme.id)
 
-      toast.show('建站成功！请在 GitHub Actions 中查看构建进度（约 1~2 分钟）', 'success')
+      toast.show('建站成功！请在 Actions 中查看构建进度（约 2 分钟）', 'success')
       onCreated(tmpConfig)
     } catch (e: any) {
       setError(e.message)
