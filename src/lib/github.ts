@@ -9,6 +9,7 @@ function headers(token: string): Record<string, string> {
     Authorization: `Bearer ${safeToken}`,
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'BlogEditor-App', // 👈 必须加这一行！
   }
 }
 
@@ -309,41 +310,19 @@ export async function setupRepoAfterCreate(
 }
 
 export async function initHexoRepo(cfg: RepoConfig, repoName: string): Promise<void> {
-  // 1. 创建仓库，带上 auto_init 防止空仓库
+  // 1. 创建完全空的仓库（千万不要 auto_init，我们要自己造第一桶金）
   const createRes = await fetch(`${API}/user/repos`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name: repoName,
       private: false,
-      auto_init: true, 
+      auto_init: false, // 👈 保持全空
     }),
   })
   await handle(createRes)
 
-  // 2. 轮询等待 GitHub 生成初始的 main 分支（最多等 10 秒）
-  let latestCommitSha = ''
-  for (let i = 0; i < 5; i++) {
-    await new Promise(r => setTimeout(r, 2000))
-    const refRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs/heads/main`, { headers: headers(cfg.token) })
-    if (refRes.ok) {
-      const refData = await refRes.json()
-      latestCommitSha = refData.object.sha
-      break
-    }
-  }
-
-  if (!latestCommitSha) {
-    throw new Error('仓库初始化超时，请稍后重试或检查网络')
-  }
-
-  // 3. 获取基础 Tree
-  const commitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits/${latestCommitSha}`, { headers: headers(cfg.token) })
-  await handle(commitRes)
-  const commitData = await commitRes.json()
-  const baseTreeSha = commitData.tree.sha
-
-  // 4. 准备核心基础文件（完全内置）
+  // 2. 准备核心基础文件（完全内置）
   const baseFiles: Record<string, string> = {
     '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n',
     '_config.yml': `title: My Blog
@@ -438,7 +417,7 @@ jobs:
 `
   }
 
-  // 5. 批量上传文件创建 Blobs
+  // 3. 批量上传文件创建 Blobs
   const tree: any[] = []
   for (const [path, content] of Object.entries(baseFiles)) {
     const blobRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/blobs`, {
@@ -451,29 +430,28 @@ jobs:
     tree.push({ path, mode: '100644', type: 'blob', sha: blob.sha })
   }
 
-  // 6. 基于 main 的 tree 创建新的 tree（保留 README）
+  // 4. 创建全新的 Tree（不传 base_tree，因为原仓库是空的）
   const treeRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/trees`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ base_tree: baseTreeSha, tree }),
+    body: JSON.stringify({ tree }),
   })
   await handle(treeRes)
   const treeObj = await treeRes.json()
 
-  // 7. 创建 Commit
+  // 5. 创建初始 Commit（没有 parent）
   const newCommitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       message: 'init: Hexo base structure',
       tree: treeObj.sha,
-      parents: [latestCommitSha],
     }),
   })
   await handle(newCommitRes)
   const newCommitObj = await newCommitRes.json()
 
-  // 8. 创建 dev 分支
+  // 6. 直接创建 dev 分支指向这个 commit
   const devRefRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
@@ -484,10 +462,13 @@ jobs:
   })
   await handle(devRefRes)
 
-  // 9. 将默认分支设为 dev
+  // 7. 将默认分支设为 dev
   await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
     method: 'PATCH',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ default_branch: 'dev' }),
   })
+
+  // 留出 2 秒给 GitHub 建立后台索引，确保后续触发工作流能找到文件
+  await new Promise((r) => setTimeout(r, 2000))
 }
