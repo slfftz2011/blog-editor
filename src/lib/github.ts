@@ -397,23 +397,15 @@ export async function setupRepoAfterCreate(
   }
 }
 
-export async function initHexoRepo(cfg: RepoConfig, repoName: string): Promise<void> {
-  // 1. 创建仓库
-  const createRes = await fetch(`${API}/user/repos`, {
-    method: 'POST',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: repoName,
-      private: false,
-      auto_init: true, 
-    }),
-  })
-  await handle(createRes)
-
-  // 👇 2. 关键等待：死等 main 分支生成（如果不加，后面传文件必定 404）
+// 将灌入基础文件和建立分支的逻辑独立出来，供新建和开发者模式共用
+export async function populateHexoFiles(
+  cfg: RepoConfig,
+  repoName: string,
+  targetBranch: string = 'dev'
+): Promise<void> {
+  // 1. 确保仓库有最开始的初始分支（通常是 main），如果新建仓库可能还在等待中
   await waitForRepoAndBranch(cfg, repoName, 'main')
 
-  // 3. 准备文件内容
   const normalFiles: Record<string, string> = {
     '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n',
     '_config.yml': `title: My Blog
@@ -434,37 +426,55 @@ date: ${new Date().toISOString()}
 tags:
 ---
 欢迎使用 BlogEditor 一键生成的 Hexo 博客！
-`,
+`
   }
 
   const workflowFiles: Record<string, string> = {
     '.github/workflows/setup.yml': WORKFLOW_SETUP_YML,
-    '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML  }
+    '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML
+  }
 
-  const repoCfg = { ...cfg, repo: repoName, branch: 'dev' }
-  
-  // 4. 传普通文件（会自动基于 main 创建 dev 分支）
+  const repoCfg = { ...cfg, repo: repoName, branch: targetBranch }
+
+  // 2. 先推普通文件（此时 Github 会自动基于 main 建出 dev 分支）
   for (const [path, content] of Object.entries(normalFiles)) {
     await writeFile(repoCfg, path, content, `init: add ${path}`)
   }
 
-  // 👇 5. 关键等待：确认 dev 分支也真的生成好了
-  await waitForRepoAndBranch(cfg, repoName, 'dev')
+  // 3. 死等 dev 分支真正准备好
+  await waitForRepoAndBranch(cfg, repoName, targetBranch)
 
-  // 6. 将默认分支设为 dev
+  // 4. 修改仓库默认分支
   await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
     method: 'PATCH',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ default_branch: 'dev' }),
+    body: JSON.stringify({ default_branch: targetBranch }),
   })
 
-  // 7. 最后再传工作流文件
+  // 5. 最后再推工作流文件，避免中途乱触发
   for (const [path, content] of Object.entries(workflowFiles)) {
     await writeFile(repoCfg, path, content, `init: add ${path}`)
   }
 
-  // 👇 8. 最终等待：确认工作流文件已被 GitHub 索引识别（为触发 Action 做准备）
+  // 留出 2 秒给 GitHub 建立后台索引，确保后续触发工作流能找到文件
   await new Promise((r) => setTimeout(r, 2000))
+}
+
+// 新建仓库（仅负责建库，建完调 populate）
+export async function initHexoRepo(cfg: RepoConfig, repoName: string): Promise<void> {
+  const createRes = await fetch(`${API}/user/repos`, {
+    method: 'POST',
+    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: repoName,
+      private: false,
+      auto_init: true, 
+    }),
+  })
+  await handle(createRes)
+
+  // 调用公共文件灌入逻辑
+  await populateHexoFiles(cfg, repoName, 'dev')
 }
 
 export async function waitForRepoAndBranch(

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { RepoConfig } from '../types'
-import { initHexoRepo, triggerSetupWorkflow, setupRepoAfterCreate, injectWorkflowsToRepo } from '../lib/github'
+import { initHexoRepo, populateHexoFiles, triggerSetupWorkflow, setupRepoAfterCreate } from '../lib/github'
 import { THEME_MARKET, ThemeOption } from '../data/themes'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -51,21 +51,15 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
         toast.show('正在创建仓库并推入基础骨架…', 'info')
         await initHexoRepo(tmpConfig, safeName)
       } else {
-        toast.show('开发者模式：检测目标仓库…', 'info')
-        // 获取现有仓库的默认分支
-        const repoRes = await fetch(`https://api.github.com/repos/${owner.trim()}/${safeName}`, {
-          headers: { Authorization: `Bearer ${token.trim()}`, Accept: 'application/vnd.github+json' }
+        toast.show('开发者模式：正在覆盖现有仓库内容…', 'info')
+        // 检查现有仓库是否真实存在
+        const repoRes = await fetch(`https://api.github.com/repos/${tmpConfig.owner}/${safeName}`, {
+          headers: { Authorization: `Bearer ${tmpConfig.token}`, Accept: 'application/vnd.github+json' }
         })
         if (!repoRes.ok) throw new Error('目标仓库不存在，请检查名称')
-        const repoData = await repoRes.json()
         
-        // 把当前配置的分支对齐到现有的分支
-        tmpConfig.branch = repoData.default_branch
-        tmpConfig.root = `/${safeName}/`
-
-        // 强制刷新工作流
-        toast.show('正在注入最新工作流…', 'info')
-        await injectWorkflowsToRepo(tmpConfig, safeName, tmpConfig.branch)
+        // 直接强行灌入 Hexo 文件与工作流，并建立/切换到 dev 分支
+        await populateHexoFiles(tmpConfig, safeName, 'dev')
       }
 
       // 配置 Pages 和 Actions 权限
