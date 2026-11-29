@@ -40,34 +40,31 @@ jobs:
           
           THEME="\${{ github.event.inputs.theme }}"
           
+          # 👇 去掉 -b master，让 git 自动拉取各主题的默认分支
           if [ "\$THEME" = "butterfly" ]; then
-            git clone -b master https://github.com/jerryc127/hexo-theme-butterfly.git themes/butterfly
+            git clone https://github.com/jerryc127/hexo-theme-butterfly.git themes/butterfly
             rm -rf themes/butterfly/.git
           elif [ "\$THEME" = "fluid" ]; then
-            git clone -b master https://github.com/fluid-dev/hexo-theme-fluid.git themes/fluid
+            git clone https://github.com/fluid-dev/hexo-theme-fluid.git themes/fluid
             rm -rf themes/fluid/.git
           elif [ "\$THEME" = "next" ]; then
-            git clone -b master https://github.com/next-theme/hexo-theme-next.git themes/next
+            git clone https://github.com/next-theme/hexo-theme-next.git themes/next
             rm -rf themes/next/.git
           elif [ "\$THEME" = "volantis" ]; then
-            git clone -b master https://github.com/volantis-x/hexo-theme-volantis.git themes/volantis
+            git clone https://github.com/volantis-x/hexo-theme-volantis.git themes/volantis
             rm -rf themes/volantis/.git
           fi
           
-          # 强制替换 _config.yml 中的主题名，不要依赖用户或初始配置
           if [ "\$THEME" != "landscape" ]; then
             sed -i "s/^theme: .*/theme: \$THEME/" _config.yml
           fi
 
       - name: Commit and Push
         run: |
-          # 清理可能产生的构建垃圾
           rm -rf public .deploy_git
-          
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           
-          # 精准添加需要的文件，绝对不 add 垃圾
           git add package.json _config.yml .gitignore source themes
           git commit -m "chore: auto setup theme \${{ github.event.inputs.theme }}" || echo "No changes to commit"
           git push
