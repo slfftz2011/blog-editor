@@ -397,16 +397,37 @@ export async function setupRepoAfterCreate(
   }
 }
 
-// 将灌入基础文件和建立分支的逻辑独立出来，供新建和开发者模式共用
+// 使用最高效的 Git Data API 进行批量原子提交
 export async function populateHexoFiles(
   cfg: RepoConfig,
   repoName: string,
   targetBranch: string = 'dev'
 ): Promise<void> {
-  // 1. 确保仓库有最开始的初始分支（通常是 main），如果新建仓库可能还在等待中
-  await waitForRepoAndBranch(cfg, repoName, 'main')
+  // 1. 获取 main 分支的头部 commit
+  let latestCommitSha = ''
+  for (let i = 0; i < 15; i++) {
+    await new Promise((r) => setTimeout(r, 2000))
+    const refRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/ref/heads/main`, {
+      headers: headers(cfg.token),
+    })
+    if (refRes.ok) {
+      const refData = await refRes.json()
+      latestCommitSha = refData.object.sha
+      break
+    }
+  }
+  if (!latestCommitSha) throw new Error('等待 main 分支超时')
 
-  const normalFiles: Record<string, string> = {
+  // 2. 获取 main commit 的基础 Tree
+  const commitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits/${latestCommitSha}`, {
+    headers: headers(cfg.token),
+  })
+  await handle(commitRes)
+  const commitData = await commitRes.json()
+  const baseTreeSha = commitData.tree.sha
+
+  // 3. 准备基础文件（普通文件 + 工作流全部一次性传）
+  const baseFiles: Record<string, string> = {
     '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n',
     '_config.yml': `title: My Blog
 subtitle: ''
@@ -426,37 +447,75 @@ date: ${new Date().toISOString()}
 tags:
 ---
 欢迎使用 BlogEditor 一键生成的 Hexo 博客！
-`
-  }
-
-  const workflowFiles: Record<string, string> = {
+`,
     '.github/workflows/setup.yml': WORKFLOW_SETUP_YML,
-    '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML
+    '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML,
   }
 
-  const repoCfg = { ...cfg, repo: repoName, branch: targetBranch }
-
-  // 2. 先推普通文件（此时 Github 会自动基于 main 建出 dev 分支）
-  for (const [path, content] of Object.entries(normalFiles)) {
-    await writeFile(repoCfg, path, content, `init: add ${path}`)
+  // 4. 批量创建 Blobs 并组装 Tree
+  const tree: any[] = []
+  for (const [path, content] of Object.entries(baseFiles)) {
+    const blobRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/blobs`, {
+      method: 'POST',
+      headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, encoding: 'utf-8' }),
+    })
+    await handle(blobRes)
+    const blob = await blobRes.json()
+    tree.push({ path, mode: '100644', type: 'blob', sha: blob.sha })
   }
 
-  // 3. 死等 dev 分支真正准备好
-  await waitForRepoAndBranch(cfg, repoName, targetBranch)
+  // 5. 创建新的 Tree
+  const treeRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/trees`, {
+    method: 'POST',
+    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ base_tree: baseTreeSha, tree }),
+  })
+  await handle(treeRes)
+  const treeObj = await treeRes.json()
 
-  // 4. 修改仓库默认分支
+  // 6. 创建全新的 Commit
+  const newCommitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits`, {
+    method: 'POST',
+    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: 'init: Hexo base structure',
+      tree: treeObj.sha,
+      parents: [latestCommitSha],
+    }),
+  })
+  await handle(newCommitRes)
+  const newCommitObj = await newCommitRes.json()
+
+  // 7. 直接创建 targetBranch (dev)
+  const refRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs`, {
+    method: 'POST',
+    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ref: `refs/heads/${targetBranch}`,
+      sha: newCommitObj.sha,
+    }),
+  })
+  
+  // 如果这个分支已经存在（比如重复点了一次），就更新它
+  if (refRes.status === 422) {
+    await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs/heads/${targetBranch}`, {
+      method: 'PATCH',
+      headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha: newCommitObj.sha, force: true }),
+    })
+  } else {
+    await handle(refRes)
+  }
+
+  // 8. 设置默认分支为 targetBranch
   await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
     method: 'PATCH',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ default_branch: targetBranch }),
   })
 
-  // 5. 最后再推工作流文件，避免中途乱触发
-  for (const [path, content] of Object.entries(workflowFiles)) {
-    await writeFile(repoCfg, path, content, `init: add ${path}`)
-  }
-
-  // 留出 2 秒给 GitHub 建立后台索引，确保后续触发工作流能找到文件
+  // 给索引留点时间
   await new Promise((r) => setTimeout(r, 2000))
 }
 
@@ -473,7 +532,6 @@ export async function initHexoRepo(cfg: RepoConfig, repoName: string): Promise<v
   })
   await handle(createRes)
 
-  // 调用公共文件灌入逻辑
   await populateHexoFiles(cfg, repoName, 'dev')
 }
 
