@@ -47,7 +47,10 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false)
   const [showMeta, setShowMeta] = useState(false)
   const [showImgMenu, setShowImgMenu] = useState(false)
-  const [isWideScreen, setIsWideScreen] = useState(window.innerWidth >= 768)
+  const checkIsWideScreen = () => {
+    return window.innerWidth >= 600 || window.innerWidth > window.innerHeight * 1.2;
+  }
+  const [isWideScreen, setIsWideScreen] = useState(checkIsWideScreen)
   const [pendingImages, setPendingImages] = useState<{ id: string, base64: string }[]>([])
 
   const editorApi = useRef<EditorApi | null>(null)
@@ -56,9 +59,13 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
   contentRef.current = content
 
   useEffect(() => {
-    const onResize = () => setIsWideScreen(window.innerWidth >= 768)
+    const onResize = () => setIsWideScreen(checkIsWideScreen())
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    window.addEventListener('orientationchange', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('orientationchange', onResize)
+    }
   }, [])
 
   useEffect(() => {
@@ -66,17 +73,6 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       setMode('edit')
     }
   }, [isKeyboardOpen, isWideScreen, mode])
-
-  useEffect(() => {
-    const vv = window.visualViewport
-    if (!vv) return
-    const onResize = () => {
-      const isOpen = window.innerHeight - vv.height > 200
-      setIsKeyboardOpen(isOpen)
-    }
-    vv.addEventListener('resize', onResize)
-    return () => vv.removeEventListener('resize', onResize)
-  }, [])
 
   useEffect(() => {
     if (isNew) {
@@ -190,7 +186,6 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
 
   return (
     <div className="editor-shell">
-      {/* 👇 修复：包裹在 editor-header 里，防止按钮独占一行 */}
       <div className="editor-header">
         <button className="btn btn--icon btn--ghost" onClick={onBack} title="返回">
           <FontAwesomeIcon icon={faArrowLeft} />
@@ -258,7 +253,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
             <div className="split-pane">
               <MarkdownEditor value={content} onChange={setContent} onReady={api => (editorApi.current = api)} />
             </div>
-            {!isKeyboardOpen && (
+            {(!isKeyboardOpen || isWideScreen) && (
               <div className="split-pane">
                 <MarkdownPreview config={config} content={content} pendingImages={pendingImages} />
               </div>
