@@ -320,7 +320,7 @@ export async function setupRepoAfterCreate(
 }
 
 export async function initHexoRepo(cfg: RepoConfig, repoName: string): Promise<void> {
-  // 1. 创建仓库，auto_init: true 保证生成初始 main 分支
+  // 1. 创建仓库
   const createRes = await fetch(`${API}/user/repos`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
@@ -332,10 +332,10 @@ export async function initHexoRepo(cfg: RepoConfig, repoName: string): Promise<v
   })
   await handle(createRes)
 
-  // 等待 2 秒让 GitHub 后台准备好 main 分支的初始 commit
-  await new Promise((r) => setTimeout(r, 2000))
+  // 👇 2. 关键等待：死等 main 分支生成（如果不加，后面传文件必定 404）
+  await waitForRepoAndBranch(cfg, repoName, 'main')
 
-  // 2. 准备文件：拆分为普通文件和工作流文件
+  // 3. 准备文件内容
   const normalFiles: Record<string, string> = {
     '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n',
     '_config.yml': `title: My Blog
@@ -431,27 +431,65 @@ jobs:
 `
   }
 
-  // 3. 使用最稳定的 Contents API 逐个上传文件到 dev 分支
-  // （如果 dev 不存在，GitHub 会自动基于 main 创建 dev）
   const repoCfg = { ...cfg, repo: repoName, branch: 'dev' }
   
-  // 先传普通文件，此时还没有任何工作流，不会触发构建
+  // 4. 传普通文件（会自动基于 main 创建 dev 分支）
   for (const [path, content] of Object.entries(normalFiles)) {
     await writeFile(repoCfg, path, content, `init: add ${path}`)
   }
 
-  // 4. 将默认分支设为 dev (提前设置，确保后续触发使用正确分支)
+  // 👇 5. 关键等待：确认 dev 分支也真的生成好了
+  await waitForRepoAndBranch(cfg, repoName, 'dev')
+
+  // 6. 将默认分支设为 dev
   await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
     method: 'PATCH',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ default_branch: 'dev' }),
   })
 
-  // 5. 最后再传工作流文件，防止写入其他文件时触发
+  // 7. 最后再传工作流文件
   for (const [path, content] of Object.entries(workflowFiles)) {
     await writeFile(repoCfg, path, content, `init: add ${path}`)
   }
 
-  // 留出 2 秒给 GitHub 建立后台索引，确保后续触发工作流能找到文件
+  // 👇 8. 最终等待：确认工作流文件已被 GitHub 索引识别（为触发 Action 做准备）
   await new Promise((r) => setTimeout(r, 2000))
+}
+
+export async function waitForRepoAndBranch(
+  cfg: RepoConfig,
+  repoName: string,
+  branchName: string = 'main',
+  maxRetries: number = 15 // 最多重试 15 次（每次 2 秒，共 30 秒）
+): Promise<void> {
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      // 1. 探活：仓库是否能访问
+      const repoRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
+        headers: headers(cfg.token),
+      })
+      
+      if (repoRes.ok) {
+        // 2. 探活：指定的分支是否已生成
+        const branchRes = await fetch(
+          `${API}/repos/${cfg.owner}/${repoName}/git/ref/heads/${branchName}`,
+          { headers: headers(cfg.token) }
+        )
+        
+        if (branchRes.ok) {
+          // 仓库和分支都完美就绪，返回！
+          return
+        }
+      }
+    } catch (e) {
+      // 忽略网络抖动，继续重试
+    }
+    
+    // 静默等待 2 秒再试
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+
+  // 如果重试了 30 秒还是不行，抛出终极错误
+  throw new Error(`等待仓库 ${repoName} 及分支 ${branchName} 就绪超时，请稍后在设置中重试。`)
 }
