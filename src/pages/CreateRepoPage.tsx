@@ -73,7 +73,7 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
       toast.show('正在配置主题环境，请稍候…', 'info')
       await triggerSetupWorkflow(tmpConfig, safeName, selectedTheme.id)
 
-      toast.show('操作成功！请在 Actions 中查看构建进度（约 2 分钟）', 'success')
+      toast.show('初始化指令已发送！构建约需 2 分钟，稍后请访问你的博客链接。', 'success')
       onCreated(tmpConfig)
     } catch (e: any) {
       setError(e.message)

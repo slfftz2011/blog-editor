@@ -9,7 +9,7 @@ function headers(token: string): Record<string, string> {
     Authorization: `Bearer ${safeToken}`,
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
-    'User-Agent': 'BlogEditor-App', // 👈 必须加这一行！
+    'User-Agent': 'BlogEditor-App',
   }
 }
 
@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,47 +49,60 @@ jobs:
             git clone -b master https://github.com/next-theme/hexo-theme-next.git themes/next
             sed -i 's/^theme: .*/theme: next/' _config.yml
           fi
+          
+          # 在 setup 内部动态生成 deploy.yml，避免一开始没文件导致红叉
+          mkdir -p .github/workflows
+          cat << 'EOF' > .github/workflows/deploy.yml
+          name: Deploy Blog
+          on:
+            push:
+              branches: [dev]
+            workflow_dispatch:
+          concurrency:
+            group: \${{ github.workflow }}-\${{ github.ref }}
+            cancel-in-progress: true
+          jobs:
+            build-deploy:
+              runs-on: ubuntu-latest
+              permissions:
+                contents: write
+              steps:
+                - uses: actions/checkout@v4
+                - uses: actions/setup-node@v4
+                  with:
+                    node-version: 20
+                - run: npm install
+                - run: npx hexo clean && npx hexo generate
+                - uses: peaceiris/actions-gh-pages@v4
+                  with:
+                    github_token: \${{ secrets.GITHUB_TOKEN }}
+                    publish_branch: main
+                    publish_dir: ./public
+          EOF
+
       - name: Commit and Push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .
-          git commit -m "chore: auto setup theme"
+          git commit -m "chore: auto setup theme and deploy workflow"
           git push
-`
-
-export const WORKFLOW_DEPLOY_YML = `name: Deploy Blog
-on:
-  push:
-    branches: [dev]
-  workflow_dispatch:
-concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref }}
-  cancel-in-progress: true
-jobs:
-  build-deploy:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm install
-      - run: npx hexo clean && npx hexo generate
-      - uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: \${{ secrets.GITHUB_TOKEN }}
-          publish_branch: main
-          publish_dir: ./public
+          
+      # 因为 GITHUB_TOKEN 的 push 不会触发其他 workflow，这里手动触发
+      - name: Trigger Deploy
+        run: |
+          curl -L -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer \${{ secrets.GITHUB_TOKEN }}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/\${{ github.repository }}/actions/workflows/deploy.yml/dispatches \
+            -d '{"ref":"dev"}'
 `
 
 // 仅向现有仓库注入（覆盖）工作流
 export async function injectWorkflowsToRepo(cfg: RepoConfig, repoName: string, branch: string) {
   const repoCfg = { ...cfg, repo: repoName, branch }
   await writeFile(repoCfg, '.github/workflows/setup.yml', WORKFLOW_SETUP_YML, 'ci: update setup workflow')
-  await writeFile(repoCfg, '.github/workflows/deploy.yml', WORKFLOW_DEPLOY_YML, 'ci: update deploy workflow')
 }
 
 async function handle(res: Response): Promise<Response> {
@@ -449,7 +463,6 @@ tags:
 欢迎使用 BlogEditor 一键生成的 Hexo 博客！
 `,
     '.github/workflows/setup.yml': WORKFLOW_SETUP_YML,
-    '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML,
   }
 
   // 4. 批量创建 Blobs 并组装 Tree
