@@ -80,6 +80,21 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
           </div>
         </header>
 
+        {/* 👇 首次使用引导横幅 */}
+        {!initial && (
+          <div className="alert alert--info" style={{ marginBottom: 'var(--space-5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)', background: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent)' }}>
+            <div>
+              <b style={{ fontSize: 'var(--text-base)' }}>还没有博客仓库？</b>
+              <div className="text-sm" style={{ marginTop: 4, opacity: 0.9 }}>
+                无需本地环境，App 可为你直接生成标准 Hexo 源码、工作流并自动部署。
+              </div>
+            </div>
+            <button className="btn btn--primary" onClick={onOpenCreateRepo}>
+              <FontAwesomeIcon icon={faWandMagicSparkles} style={{ marginRight: 6 }} /> 立即一键建站
+            </button>
+          </div>
+        )}
+
         {/* 外观 */}
         <section className="settings-group">
           <div className="settings-group__label">外观</div>

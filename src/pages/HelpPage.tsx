@@ -10,69 +10,67 @@ export default function HelpPage({ onBack }: Props) {
     <div className="page">
       <div className="content-col">
         <header className="page-header page-header--back">
+          <button className="btn btn--icon btn--ghost" onClick={onBack} aria-label="返回">
+            <FontAwesomeIcon icon={faArrowLeft} />
+          </button>
           <h1 className="page-title" style={{ flex: 1 }}>使用教程</h1>
-          <button className="btn btn--ghost" onClick={onBack}>返回</button>
         </header>
 
-        <Section title="1. 首次配置" defaultOpen>
-          <p>进入「设置」填入以下信息：</p>
+        <Section title="1. 创建 PAT 与权限说明" defaultOpen>
+          <p>无论是新建博客还是连接已有博客，你都需要一个 GitHub 的个人访问令牌 (PAT)。</p>
+          <p><b>创建方式</b>：浏览器打开 <code>github.com/settings/personal-access-tokens</code>，点击 Generate new token (Fine-grained)。</p>
+          <p><b>必须勾选的权限</b>：</p>
           <ul>
-            <li><b>Owner</b>：GitHub 用户名，如 <code>slfftz2011</code></li>
-            <li><b>仓库名</b>：如 <code>blog</code></li>
-            <li><b>分支</b>：通常为 <code>dev</code> 或 <code>main</code></li>
-            <li><b>PAT</b>：见下方「创建 PAT」</li>
+            <li><b>Contents</b>: Read and write（用于读写文章、图片）</li>
+            <li><b>Administration</b>: Read and write（用于一键建站、创建仓库）</li>
+            <li><b>Workflow</b>: Read and write（用于触发自动部署）</li>
+            <li><b>Pages</b>: Read and write（用于开启并配置网站托管）</li>
           </ul>
-          <p>填好后可以点击<b>「自动读取 _config.yml」</b>，系统会自动补全文章目录、图片目录和 Root 路径。然后点「保存并进入」。</p>
-        </Section>
-
-        <Section title="2. 创建 PAT（Personal Access Token）">
-          <ol>
-            <li>浏览器打开 <code>github.com/settings/personal-access-tokens</code></li>
-            <li>点 <b>Generate new token</b> → <b>Fine-grained token</b></li>
-            <li><b>Repository access</b>：Only select repositories → 选中博客仓库</li>
-            <li><b>Permissions → Contents</b>：Read and write</li>
-            <li>其它权限保持 No access，点 Generate</li>
-            <li>复制生成的 token，粘贴到本 App 的 PAT 输入框</li>
-          </ol>
           <p className="text-danger">
             <FontAwesomeIcon icon={faTriangleExclamation} style={{ marginRight: 6 }} />
-            PAT 只保存在浏览器 localStorage，不会上传到任何服务器。
+            PAT 仅保存在本机浏览器 localStorage，不会上传到任何服务器，请妥善保管。
           </p>
         </Section>
 
-        <Section title="3. 编辑与保存">
+        <Section title="2. 获取你的博客仓库">
+          <p><b>方式 A：一键建站（推荐）</b></p>
           <ul>
-            <li>文件列表点击文章 → 进入编辑页</li>
-            <li>顶部三态切换：<b>编辑</b> / <b>预览</b> / <b>分屏</b>（横屏自动左右分栏）</li>
-            <li>编辑后点右上角「保存」→ 直接提交到 GitHub 分支</li>
-            <li>保存后博客的 Actions 会自动构建部署，约 1～2 分钟上线</li>
+            <li>在「仓库配置」页面点击「一键建站」。</li>
+            <li>填入用户名、PAT、新仓库名称，并选择一个主题（如 Butterfly、Fluid 等）。</li>
+            <li>点击生成后，系统会自动为你搭建 Hexo 源码，配置 dev/main 分支，并跑通自动部署工作流。</li>
+            <li>约 2 分钟后，访问 <code>https://你的用户名.github.io/仓库名</code> 即可看到你的博客。</li>
+          </ul>
+          <p style={{ marginTop: 12 }}><b>方式 B：连接已有仓库</b></p>
+          <ul>
+            <li>如果你已经在本地或网页端建好了 Hexo 博客源码，直接回到设置页填入 Owner、仓库名、分支和 PAT。</li>
+            <li>点击「自动读取 _config.yml」补全路径，保存即可。</li>
           </ul>
         </Section>
 
-        <Section title="4. 草稿保护">
+        <Section title="3. 编辑与保存文章">
           <ul>
-            <li>编辑中切相机、切后台、来电时自动暂存</li>
-            <li>内容变化后 800ms 自动存草稿</li>
-            <li>返回文件列表 → 点「草稿箱」查看所有未保存的草稿</li>
-            <li>草稿保留 7 天，过期自动清理</li>
-            <li>保存成功后草稿自动清除</li>
+            <li>在文章列表点击任何一篇文章进入编辑页，或者点击右上角「新建」。</li>
+            <li>顶部提供「编辑 / 预览 / 分屏」三种模式。分屏模式在横屏或平板/PC上体验最佳。</li>
+            <li>修改完成后点右上角「保存」。</li>
+            <li>保存后，GitHub 的 Actions 会自动将内容部署到你的博客，稍等 1~2 分钟即可生效。</li>
           </ul>
         </Section>
 
-        <Section title="5. 插入图片">
+        <Section title="4. 图片上传与草稿保护">
           <ul>
-            <li>编辑页顶部点「图片图标」：可选择拍照或从相册选择</li>
-            <li>图片会先在本地预览（不会立刻上传占用空间）</li>
-            <li>点击“保存”时，图片会自动压缩到 1MB 以下并上传至图库</li>
-            <li>Markdown 链接会自动适配博客的子路径</li>
+            <li><b>插入图片</b>：在编辑页点顶部的「图片」图标。拍完照后，图片会先在本地生成预览，等你点击「保存」时才会一并上传，防止生成冗余垃圾。</li>
+            <li><b>草稿保护</b>：写文章时切后台、来电或切相机，内容会自动暂存。如果没保存就退出，再次进入该文章或去「草稿箱」即可恢复。</li>
+            <li>草稿保留 7 天，保存成功后自动清除。</li>
           </ul>
         </Section>
 
         <Section title="常见问题">
-          <p><b>Q：保存后博客没更新？</b></p>
-          <p>A：博客的 Actions 构建部署需要 1～2 分钟，稍等再看。如果超过 5 分钟仍未更新，去 GitHub Actions 看构建日志。</p>
-          <p><b>Q：预览里图片裂了？</b></p>
-          <p>A：刚上传的图片在 Pages 上有缓存延迟，1～2 分钟后重新进预览即可。如果长期裂图，检查设置里的域名和 Root 路径是否填写正确。</p>
+          <p><b>Q：一键建站时提示权限不足？</b></p>
+          <p>A：请往上翻看第 1 步，确保你的 Fine-grained PAT 勾选了 Administration、Workflow、Pages 等权限。</p>
+          <p><b>Q：文章保存后，博客没更新？</b></p>
+          <p>A：进入仓库的 Actions 页面查看工作流。如果显示黄灯表示正在排队/构建中，如果是红灯，点进去查看具体报错。</p>
+          <p><b>Q：预览里刚插入的图片裂开了？</b></p>
+          <p>A：刚上传的图片在 GitHub 页面缓存未及时更新，等部署完成（1~2 分钟）后，重新进预览或刷新网页即可正常显示。</p>
         </Section>
       </div>
     </div>
