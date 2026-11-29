@@ -25,7 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,33 +51,76 @@ jobs:
             rm -rf themes/next/.git
             sed -i 's/^theme: .*/theme: next/' _config.yml
           fi
-          
-          # 使用 base64 写入 deploy.yml 避免 GitHub 的 Secret 扫描误报拦截
-          mkdir -p .github/workflows
-          echo "bmFtZTogRGVwbG95IEJsb2cKb246CiAgcHVzaDoKICAgIGJyYW5jaGVzOiBbZGV2XQogIHdvcmtmbG93X2Rpc3BhdGNoOgpjb25jdXJyZW5jeToKICBncm91cDogJHt7IGdpdGh1Yi53b3JrZmxvdyB9fS0ke3sgZ2l0aHViLnJlZiB9fQogIGNhbmNlbC1pbi1wcm9ncmVzczogdHJ1ZQpqb2JzOgogIGJ1aWxkLWRlcGxveToKICAgIHJ1bnMtb246IHVidW50dS1sYXRlc3QKICAgIHBlcm1pc3Npb25zOgogICAgICBjb250ZW50czogd3JpdGUKICAgIHN0ZXBzOgogICAgICAtIHVzZXM6IGFjdGlvbnMvY2hlY2tvdXRAdjQKICAgICAgLSB1c2VzOiBhY3Rpb25zL3NldHVwLW5vZGVAdjQKICAgICAgICB3aXRoOgogICAgICAgICAgbm9kZS12ZXJzaW9uOiAyMAogICAgICAtIHJ1bjogbnBtIGluc3RhbGwKICAgICAgLSBydW46IG54IGhleG8gY2xlYW4gJiYgbnggaGV4byBnZW5lcmF0ZQogICAgICAtIHVzZXM6IHBlYWNlaXJpcy9hY3Rpb25zLWdoLXBhZ2VzQHY0CiAgICAgICAgd2l0aDoKICAgICAgICAgIGdpdGh1Yl90b2tlbjogJHt7IHNlY3JldHMuR0lUSFVCX1RPS0VOIH19CiAgICAgICAgICBwdWJsaXNoX2JyYW5jaDogbWFpbgogICAgICAgICAgcHVibGlzaF9kaXI6IC4vcHVibGljCg==" | base64 -d > .github/workflows/deploy.yml
 
       - name: Commit and Push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .
-          git commit -m "chore: auto setup theme and deploy workflow"
+          git commit -m "chore: auto setup theme"
           git push
-          
-      - name: Trigger Deploy
+`
+
+export const WORKFLOW_DEPLOY_YML = `name: Deploy Blog
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+  # 👇 监听 Setup 工作流，只要它跑完了，Deploy 就自动开始
+  workflow_run:
+    workflows: ["Setup Blog Environment"]
+    types:
+      - completed
+
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      
+      # 如果没有 package.json，直接跳过后续所有步骤，显示为绿勾成功，防止红叉
+      - name: Check package.json
+        id: check_pkg
         run: |
-          curl -L -X POST \\
-            -H "Accept: application/vnd.github+json" \\
-            -H "Authorization: Bearer \${{ secrets.GITHUB_TOKEN }}" \\
-            -H "X-GitHub-Api-Version: 2022-11-28" \\
-            https://api.github.com/repos/\${{ github.repository }}/actions/workflows/deploy.yml/dispatches \\
-            -d '{"ref":"dev"}'
+          if [ -f "package.json" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Install dependencies
+        if: steps.check_pkg.outputs.exists == 'true'
+        run: npm install
+
+      - name: Build
+        if: steps.check_pkg.outputs.exists == 'true'
+        run: |
+          npx hexo clean
+          npx hexo generate
+
+      - name: Deploy to main
+        if: steps.check_pkg.outputs.exists == 'true'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: \${{ secrets.GITHUB_TOKEN }}
+          publish_branch: main
+          publish_dir: ./public
 `
 
 // 仅向现有仓库注入（覆盖）工作流
 export async function injectWorkflowsToRepo(cfg: RepoConfig, repoName: string, branch: string) {
   const repoCfg = { ...cfg, repo: repoName, branch }
   await writeFile(repoCfg, '.github/workflows/setup.yml', WORKFLOW_SETUP_YML, 'ci: update setup workflow')
+  await writeFile(repoCfg, '.github/workflows/deploy.yml', WORKFLOW_DEPLOY_YML, 'ci: update deploy workflow')
 }
 
 async function handle(res: Response): Promise<Response> {
@@ -439,6 +481,7 @@ tags:
 欢迎使用 BlogEditor 一键生成的 Hexo 博客！
 `,
     '.github/workflows/setup.yml': WORKFLOW_SETUP_YML,
+    '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML,
   }
 
   // 4. 批量创建 Blobs 并组装 Tree
