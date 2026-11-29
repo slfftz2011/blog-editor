@@ -35,7 +35,7 @@ jobs:
           npx hexo init temp-blog
           cp temp-blog/package.json .
           rm -rf temp-blog
-          npm install hexo-renderer-pug hexo-renderer-stylus --save
+          npm install hexo-renderer-pug hexo-renderer-stylus hexo-renderer-marked --save
           
           THEME="\${{ github.event.inputs.theme }}"
           if [ "\$THEME" = "butterfly" ]; then
@@ -60,13 +60,11 @@ jobs:
           git commit -m "chore: auto setup theme"
           git push
 `
-
 export const WORKFLOW_DEPLOY_YML = `name: Deploy Blog
 on:
   push:
     branches: [dev]
   workflow_dispatch:
-  # 👇 监听 Setup 工作流，只要它跑完了，Deploy 就自动开始
   workflow_run:
     workflows: ["Setup Blog Environment"]
     types:
@@ -87,7 +85,6 @@ jobs:
         with:
           node-version: 20
       
-      # 如果没有 package.json，直接跳过后续所有步骤，显示为绿勾成功，防止红叉
       - name: Check package.json
         id: check_pkg
         run: |
@@ -115,7 +112,6 @@ jobs:
           publish_branch: main
           publish_dir: ./public
 `
-
 // 仅向现有仓库注入（覆盖）工作流
 export async function injectWorkflowsToRepo(cfg: RepoConfig, repoName: string, branch: string) {
   const repoCfg = { ...cfg, repo: repoName, branch }
@@ -460,7 +456,7 @@ export async function populateHexoFiles(
 
   // 3. 准备基础文件（普通文件 + 工作流全部一次性传）
   const baseFiles: Record<string, string> = {
-    '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n',
+    '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n*.log\n',
     '_config.yml': `title: My Blog
 subtitle: ''
 description: ''
