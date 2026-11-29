@@ -30,36 +30,49 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Init Core
+      
+      - name: Init Core & Theme
         run: |
           npx hexo init temp-blog
           cp temp-blog/package.json .
           rm -rf temp-blog
-          npm install hexo-renderer-pug hexo-renderer-stylus hexo-renderer-marked --save
+          npm install hexo-renderer-pug hexo-renderer-stylus --save
           
           THEME="\${{ github.event.inputs.theme }}"
+          
           if [ "\$THEME" = "butterfly" ]; then
             git clone -b master https://github.com/jerryc127/hexo-theme-butterfly.git themes/butterfly
             rm -rf themes/butterfly/.git
-            sed -i 's/^theme: .*/theme: butterfly/' _config.yml
           elif [ "\$THEME" = "fluid" ]; then
             git clone -b master https://github.com/fluid-dev/hexo-theme-fluid.git themes/fluid
             rm -rf themes/fluid/.git
-            sed -i 's/^theme: .*/theme: fluid/' _config.yml
           elif [ "\$THEME" = "next" ]; then
             git clone -b master https://github.com/next-theme/hexo-theme-next.git themes/next
             rm -rf themes/next/.git
-            sed -i 's/^theme: .*/theme: next/' _config.yml
+          elif [ "\$THEME" = "volantis" ]; then
+            git clone -b master https://github.com/volantis-x/hexo-theme-volantis.git themes/volantis
+            rm -rf themes/volantis/.git
+          fi
+          
+          # 强制替换 _config.yml 中的主题名，不要依赖用户或初始配置
+          if [ "\$THEME" != "landscape" ]; then
+            sed -i "s/^theme: .*/theme: \$THEME/" _config.yml
           fi
 
       - name: Commit and Push
         run: |
+          # 清理可能产生的构建垃圾
+          rm -rf public .deploy_git
+          
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add .
-          git commit -m "chore: auto setup theme"
+          
+          # 精准添加需要的文件，绝对不 add 垃圾
+          git add package.json _config.yml .gitignore source themes
+          git commit -m "chore: auto setup theme \${{ github.event.inputs.theme }}" || echo "No changes to commit"
           git push
 `
+
 export const WORKFLOW_DEPLOY_YML = `name: Deploy Blog
 on:
   push:
@@ -111,6 +124,7 @@ jobs:
           github_token: \${{ secrets.GITHUB_TOKEN }}
           publish_branch: main
           publish_dir: ./public
+          force_orphan: true
 `
 // 仅向现有仓库注入（覆盖）工作流
 export async function injectWorkflowsToRepo(cfg: RepoConfig, repoName: string, branch: string) {
