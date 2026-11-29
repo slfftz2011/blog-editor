@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { RepoConfig } from '../types'
-import { initHexoRepo, triggerSetupWorkflow, setupRepoAfterCreate } from '../lib/github'
+import { initHexoRepo, triggerSetupWorkflow, setupRepoAfterCreate, injectWorkflowsToRepo } from '../lib/github'
 import { THEME_MARKET, ThemeOption } from '../data/themes'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -51,7 +51,21 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
         toast.show('正在创建仓库并推入基础骨架…', 'info')
         await initHexoRepo(tmpConfig, safeName)
       } else {
-        toast.show('开发者模式：使用现有仓库…', 'info')
+        toast.show('开发者模式：检测目标仓库…', 'info')
+        // 获取现有仓库的默认分支
+        const repoRes = await fetch(`https://api.github.com/repos/${owner.trim()}/${safeName}`, {
+          headers: { Authorization: `Bearer ${token.trim()}`, Accept: 'application/vnd.github+json' }
+        })
+        if (!repoRes.ok) throw new Error('目标仓库不存在，请检查名称')
+        const repoData = await repoRes.json()
+        
+        // 把当前配置的分支对齐到现有的分支
+        tmpConfig.branch = repoData.default_branch
+        tmpConfig.root = `/${safeName}/`
+
+        // 强制刷新工作流
+        toast.show('正在注入最新工作流…', 'info')
+        await injectWorkflowsToRepo(tmpConfig, safeName, tmpConfig.branch)
       }
 
       // 配置 Pages 和 Actions 权限
@@ -65,7 +79,7 @@ export default function CreateRepoPage({ initial, onBack, onCreated }: Props) {
       toast.show('正在配置主题环境，请稍候…', 'info')
       await triggerSetupWorkflow(tmpConfig, safeName, selectedTheme.id)
 
-      toast.show('建站成功！请在 Actions 中查看构建进度（约 2 分钟）', 'success')
+      toast.show('操作成功！请在 Actions 中查看构建进度（约 2 分钟）', 'success')
       onCreated(tmpConfig)
     } catch (e: any) {
       setError(e.message)

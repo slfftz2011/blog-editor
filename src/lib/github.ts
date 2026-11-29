@@ -13,6 +13,84 @@ function headers(token: string): Record<string, string> {
   }
 }
 
+export const WORKFLOW_SETUP_YML = `name: Setup Blog Environment
+on:
+  workflow_dispatch:
+    inputs:
+      theme:
+        required: true
+        default: 'butterfly'
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Init Core
+        run: |
+          npx hexo init temp-blog
+          cp temp-blog/package.json .
+          rm -rf temp-blog
+          npm install hexo-renderer-pug hexo-renderer-stylus --save
+          
+          THEME="\${{ github.event.inputs.theme }}"
+          if [ "\$THEME" = "butterfly" ]; then
+            git clone -b master https://github.com/jerryc127/hexo-theme-butterfly.git themes/butterfly
+            sed -i 's/^theme: .*/theme: butterfly/' _config.yml
+          elif [ "\$THEME" = "fluid" ]; then
+            git clone -b master https://github.com/fluid-dev/hexo-theme-fluid.git themes/fluid
+            sed -i 's/^theme: .*/theme: fluid/' _config.yml
+          elif [ "\$THEME" = "next" ]; then
+            git clone -b master https://github.com/next-theme/hexo-theme-next.git themes/next
+            sed -i 's/^theme: .*/theme: next/' _config.yml
+          fi
+      - name: Commit and Push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore: auto setup theme"
+          git push
+`
+
+export const WORKFLOW_DEPLOY_YML = `name: Deploy Blog
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npx hexo clean && npx hexo generate
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: \${{ secrets.GITHUB_TOKEN }}
+          publish_branch: main
+          publish_dir: ./public
+`
+
+// 仅向现有仓库注入（覆盖）工作流
+export async function injectWorkflowsToRepo(cfg: RepoConfig, repoName: string, branch: string) {
+  const repoCfg = { ...cfg, repo: repoName, branch }
+  await writeFile(repoCfg, '.github/workflows/setup.yml', WORKFLOW_SETUP_YML, 'ci: update setup workflow')
+  await writeFile(repoCfg, '.github/workflows/deploy.yml', WORKFLOW_DEPLOY_YML, 'ci: update deploy workflow')
+}
+
 async function handle(res: Response): Promise<Response> {
   if (res.ok) return res
   let msg = `HTTP ${res.status}`
@@ -360,76 +438,8 @@ tags:
   }
 
   const workflowFiles: Record<string, string> = {
-    '.github/workflows/setup.yml': `name: Setup Blog Environment
-on:
-  workflow_dispatch:
-    inputs:
-      theme:
-        required: true
-        default: 'butterfly'
-jobs:
-  setup:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Init Core
-        run: |
-          npx hexo init temp-blog
-          cp temp-blog/package.json .
-          rm -rf temp-blog
-          npm install hexo-renderer-pug hexo-renderer-stylus --save
-          
-          THEME="\${{ github.event.inputs.theme }}"
-          if [ "\$THEME" = "butterfly" ]; then
-            git clone -b master https://github.com/jerryc127/hexo-theme-butterfly.git themes/butterfly
-            sed -i 's/^theme: .*/theme: butterfly/' _config.yml
-          elif [ "\$THEME" = "fluid" ]; then
-            git clone -b master https://github.com/fluid-dev/hexo-theme-fluid.git themes/fluid
-            sed -i 's/^theme: .*/theme: fluid/' _config.yml
-          elif [ "\$THEME" = "next" ]; then
-            git clone -b master https://github.com/next-theme/hexo-theme-next.git themes/next
-            sed -i 's/^theme: .*/theme: next/' _config.yml
-          fi
-      - name: Commit and Push
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add .
-          git commit -m "chore: auto setup theme"
-          git push
-`,
-    '.github/workflows/deploy.yml': `name: Deploy Blog
-on:
-  push:
-    branches: [dev]
-  workflow_dispatch:
-concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref }}
-  cancel-in-progress: true
-jobs:
-  build-deploy:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm install
-      - run: npx hexo clean && npx hexo generate
-      - uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: \${{ secrets.GITHUB_TOKEN }}
-          publish_branch: main
-          publish_dir: ./public
-`
-  }
+    '.github/workflows/setup.yml': WORKFLOW_SETUP_YML,
+    '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML  }
 
   const repoCfg = { ...cfg, repo: repoName, branch: 'dev' }
   
