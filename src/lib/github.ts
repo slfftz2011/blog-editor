@@ -436,7 +436,6 @@ export async function setupRepoAfterCreate(
   }
 }
 
-// 使用最高效的 Git Data API 进行批量原子提交
 export async function populateHexoFiles(
   cfg: RepoConfig,
   repoName: string,
@@ -457,15 +456,7 @@ export async function populateHexoFiles(
   }
   if (!latestCommitSha) throw new Error('等待 main 分支超时')
 
-  // 2. 获取 main commit 的基础 Tree
-  const commitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits/${latestCommitSha}`, {
-    headers: headers(cfg.token),
-  })
-  await handle(commitRes)
-  const commitData = await commitRes.json()
-  const baseTreeSha = commitData.tree.sha
-
-  // 3. 准备基础文件（普通文件 + 工作流全部一次性传）
+  // 2. 准备基础文件
   const baseFiles: Record<string, string> = {
     '.gitignore': 'node_modules/\npublic/\ndb.json\n.deploy_git/\n*.log\n',
     '_config.yml': `title: My Blog
@@ -491,7 +482,7 @@ tags:
     '.github/workflows/deploy.yml': WORKFLOW_DEPLOY_YML,
   }
 
-  // 4. 批量创建 Blobs 并组装 Tree
+  // 3. 批量创建 Blobs 并组装 Tree
   const tree: any[] = []
   for (const [path, content] of Object.entries(baseFiles)) {
     const blobRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/blobs`, {
@@ -504,21 +495,21 @@ tags:
     tree.push({ path, mode: '100644', type: 'blob', sha: blob.sha })
   }
 
-  // 5. 创建新的 Tree
+  // 4. 👇 核心修复：创建全新的 Tree，去掉 base_tree，彻底清空旧垃圾！
   const treeRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/trees`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ base_tree: baseTreeSha, tree }),
+    body: JSON.stringify({ tree }), // 注意：这里没有 base_tree
   })
   await handle(treeRes)
   const treeObj = await treeRes.json()
 
-  // 6. 创建全新的 Commit
+  // 5. 创建全新的 Commit
   const newCommitRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/commits`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message: 'init: Hexo base structure',
+      message: 'init: Reset Hexo base structure',
       tree: treeObj.sha,
       parents: [latestCommitSha],
     }),
@@ -526,7 +517,7 @@ tags:
   await handle(newCommitRes)
   const newCommitObj = await newCommitRes.json()
 
-  // 7. 直接创建 targetBranch (dev)
+  // 6. 直接创建 targetBranch (dev)，如果存在则强制覆盖
   const refRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
@@ -536,7 +527,6 @@ tags:
     }),
   })
   
-  // 如果这个分支已经存在（比如重复点了一次），就更新它
   if (refRes.status === 422) {
     await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs/heads/${targetBranch}`, {
       method: 'PATCH',
@@ -547,14 +537,13 @@ tags:
     await handle(refRes)
   }
 
-  // 8. 设置默认分支为 targetBranch
+  // 7. 设置默认分支为 targetBranch
   await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
     method: 'PATCH',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ default_branch: targetBranch }),
   })
 
-  // 给索引留点时间
   await new Promise((r) => setTimeout(r, 2000))
 }
 
