@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faXmark } from '@fortawesome/free-solid-svg-icons'
 
 interface Props {
   isOpen: boolean
@@ -7,7 +9,6 @@ interface Props {
   onSave: (newContent: string) => void
 }
 
-// 解析简单的 YAML Front-matter（兼容单行/多行数组）
 function extractFrontmatter(content: string) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (!match) return { meta: {}, body: content }
@@ -21,47 +22,36 @@ function extractFrontmatter(content: string) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (!line.trim()) continue // 跳过空行
+    if (!line.trim()) continue
 
-    // 如果是列表项 "- xxx"
     if (line.trim().startsWith('- ')) {
       if (currentKey) {
-        if (!Array.isArray(meta[currentKey])) {
-          meta[currentKey] = [] // 将原本的空字符串转为数组
-        }
+        if (!Array.isArray(meta[currentKey])) meta[currentKey] = []
         meta[currentKey].push(line.trim().slice(2).trim())
       }
       continue
     }
 
-    // 如果是普通键值对 "key: value"
     const idx = line.indexOf(':')
     if (idx > -1 && (line[0] !== ' ' && line[0] !== '\t')) {
       const key = line.slice(0, idx).trim()
       const rawVal = line.slice(idx + 1).trim()
-      
       currentKey = key
 
       let parsedVal: string | string[] = rawVal
-
-      // 处理单行数组格式 [tag1, tag2]
       if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
         parsedVal = rawVal.slice(1, -1).split(',').map((s: string) => s.trim()).filter(Boolean)
       } else if (rawVal !== '') {
-        // 如果包含引号，去掉外层引号
         if ((rawVal.startsWith('"') && rawVal.endsWith('"')) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
           parsedVal = rawVal.slice(1, -1)
         }
       }
-      
       meta[key] = parsedVal
     }
   }
-
   return { meta, body }
 }
 
-// 拼接 YAML（统一将数组生成多行格式，最安全）
 function buildContent(meta: Record<string, any>, body: string) {
   let yaml = '---\n'
   Object.entries(meta).forEach(([k, v]) => {
@@ -69,9 +59,7 @@ function buildContent(meta: Record<string, any>, body: string) {
     if (Array.isArray(v)) {
       if (v.length === 0) return
       yaml += `${k}:\n`
-      v.forEach(item => {
-        yaml += `  - ${item}\n`
-      })
+      v.forEach(item => yaml += `  - ${item}\n`)
     } else {
       yaml += `${k}: ${v}\n`
     }
@@ -79,15 +67,13 @@ function buildContent(meta: Record<string, any>, body: string) {
   yaml += '---\n'
   return yaml + body.trimStart()
 }
-// 常用字段预设（适配 Butterfly）
+
 const PRESET_FIELDS = [
   { key: 'title', label: '标题', placeholder: '文章标题' },
   { key: 'date', label: '日期', placeholder: 'YYYY-MM-DD HH:mm:ss' },
-  { key: 'categories', label: '分类', placeholder: '多个分类用逗号分隔' },
-  { key: 'tags', label: '标签', placeholder: '多个标签用逗号分隔' },
   { key: 'description', label: '摘要', placeholder: '用于 SEO 和首页展示' },
-  { key: 'cover', label: '封面图', placeholder: '/images/cover.jpg' },
-  { key: 'top_img', label: '顶部图', placeholder: '/images/top.jpg' },
+  { key: 'cover', label: '封面图', placeholder: '/img/cover.jpg' },
+  { key: 'top_img', label: '顶部图', placeholder: '/img/top.jpg' },
 ]
 
 export default function FrontmatterModal({ isOpen, content, onClose, onSave }: Props) {
@@ -104,49 +90,83 @@ export default function FrontmatterModal({ isOpen, content, onClose, onSave }: P
   if (!isOpen) return null
 
   function handleSave() {
-    const newContent = buildContent(meta, body)
-    onSave(newContent)
+    onSave(buildContent(meta, body))
     onClose()
   }
 
-  const handleChange = (key: string, val: string) => {
-    let finalVal: any = val
-    // 对 categories 和 tags 做数组处理
-    if (key === 'categories' || key === 'tags') {
-      finalVal = val.split(',').map(s => s.trim()).filter(Boolean)
+  const handleChange = (key: string, val: any) => {
+    setMeta(prev => ({ ...prev, [key]: val }))
+  }
+
+  // 处理 Tags 和 Categories 的添加/删除
+  const handleAddTag = (key: string, val: string) => {
+    if (!val.trim()) return
+    const arr = Array.isArray(meta[key]) ? meta[key] : (meta[key] ? [meta[key]] : [])
+    if (!arr.includes(val.trim())) {
+      handleChange(key, [...arr, val.trim()])
     }
-    setMeta(prev => ({ ...prev, [key]: finalVal }))
+  }
+  const handleRemoveTag = (key: string, index: number) => {
+    const arr = Array.isArray(meta[key]) ? meta[key] : []
+    handleChange(key, arr.filter((_: any, i: number) => i !== index))
   }
 
   return (
     <div style={{
-      position: 'fixed', inset: 0, zIndex: 1000,
-      background: 'rgba(0,0,0,0.5)', display: 'flex',
-      alignItems: 'center', justifyContent: 'center', padding: 16
+      position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.5)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16
     }}>
       <div style={{
-        background: 'var(--surface)', borderRadius: 'var(--radius-lg)',
-        width: '100%', maxWidth: 480, maxHeight: '90vh', 
-        display: 'flex', flexDirection: 'column',
-        boxShadow: 'var(--shadow-lg)', 
+        background: 'var(--surface)', borderRadius: 'var(--radius-lg)', width: '100%', maxWidth: 480, maxHeight: '90vh',
+        display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)'
       }}>
         <div style={{ padding: 'var(--space-5)', borderBottom: '1px solid var(--border)' }}>
-          <h2 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>文章属性 (Front-matter)</h2>
-          <p className="text-xs text-secondary" style={{ marginTop: 4 }}>支持 Butterfly 等主题的常用配置</p>
+          <h2 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>文章属性</h2>
+          <p className="text-xs text-secondary" style={{ marginTop: 4 }}>可视化配置 Front-matter</p>
         </div>
         
         <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
-          {PRESET_FIELDS.map(field => {
-            const rawVal = meta[field.key]
-            const displayVal = Array.isArray(rawVal) ? rawVal.join(', ') : (rawVal || '')
+          {PRESET_FIELDS.map(field => (
+            <div className="field" key={field.key}>
+              <label className="field__label">{field.label}</label>
+              <input 
+                className="input" 
+                value={meta[field.key] || ''} 
+                onChange={e => handleChange(field.key, e.target.value)} 
+                placeholder={field.placeholder} 
+              />
+            </div>
+          ))}
+
+          {/* 渲染 Tags 和 Categories 作为可视化标签 */}
+          {['tags', 'categories'].map(key => {
+            const arr = Array.isArray(meta[key]) ? meta[key] : (meta[key] ? [meta[key]] : [])
             return (
-              <div className="field" key={field.key}>
-                <label className="field__label">{field.label} ({field.key})</label>
+              <div className="field" key={key}>
+                <label className="field__label">{key === 'tags' ? '标签 (tags)' : '分类 (categories)'}</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                  {arr.map((t: string, i: number) => (
+                    <span key={i} style={{
+                      background: 'var(--surface-hover)', padding: '4px 8px', borderRadius: 'var(--radius-sm)',
+                      fontSize: 13, display: 'flex', alignItems: 'center', gap: 6
+                    }}>
+                      {t}
+                      <button style={{ background: 'none', border: 'none', color: 'var(--text-tertiary)', cursor: 'pointer', padding: 0 }} onClick={() => handleRemoveTag(key, i)}>
+                        <FontAwesomeIcon icon={faXmark} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
                 <input 
                   className="input" 
-                  value={displayVal} 
-                  onChange={e => handleChange(field.key, e.target.value)} 
-                  placeholder={field.placeholder} 
+                  placeholder="输入后按回车添加..." 
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      handleAddTag(key, e.currentTarget.value)
+                      e.currentTarget.value = ''
+                    }
+                  }} 
                 />
               </div>
             )
@@ -155,26 +175,22 @@ export default function FrontmatterModal({ isOpen, content, onClose, onSave }: P
           <div style={{ marginTop: 'var(--space-6)', borderTop: '1px dashed var(--border)', paddingTop: 'var(--space-4)' }}>
             <h3 className="text-sm" style={{ marginBottom: 'var(--space-3)' }}>其他自定义字段</h3>
             {Object.entries(meta).map(([k, v]) => {
-              if (PRESET_FIELDS.some(f => f.key === k)) return null
+              if (PRESET_FIELDS.some(f => f.key === k) || k === 'tags' || k === 'categories') return null
               return (
                 <div className="field" key={k}>
                   <label className="field__label">{k}</label>
-                  <input 
-                    className="input" 
-                    value={Array.isArray(v) ? v.join(', ') : v} 
-                    onChange={e => handleChange(k, e.target.value)} 
-                  />
+                  <input className="input" value={Array.isArray(v) ? v.join(', ') : v} onChange={e => handleChange(k, e.target.value)} />
                 </div>
               )
             })}
             <button 
               className="btn btn--ghost btn--sm" 
               onClick={() => {
-                const key = window.prompt('输入自定义字段名 (如 mathjax, highlight_shrink)')
-                if (key && !meta[key]) setMeta(prev => ({ ...prev, [key]: '' }))
+                const key = window.prompt('输入自定义字段名 (如 mathjax)')
+                if (key && !meta[key]) handleChange(key, '')
               }}
             >
-              + 添加自定义字段
+              + 添加字段
             </button>
           </div>
         </div>

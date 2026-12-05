@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { RepoConfig, FileItem } from '../types'
-import { listMdFiles, deleteFile, renameFile } from '../lib/github'
+import { listMdFiles, deleteFile, renameFile, readFile } from '../lib/github'
 import { listDrafts } from '../lib/draft'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { 
-  faFilePen, faImage, faPen, faXmark, faGear, 
-  faCircleInfo, faCircleQuestion, faPlus 
+  faImage, faPen, faXmark, faGear, 
+  faCircleInfo, faCircleQuestion, faPlus, faTrashCan
 } from '@fortawesome/free-solid-svg-icons'
 
 interface Props {
@@ -83,13 +83,56 @@ export default function FileListPage({
     }
   }
 
+  // 👇 全新的删除逻辑，带图片清理
   async function handleDelete(f: FileItem) {
-    if (!window.confirm(`确定要删除《${f.name}》吗？此操作无法撤销。`)) return
     setActionLoading(f.path)
     try {
+      // 1. 读取文章内容，提取所有非外链图片
+      const { content } = await readFile(config, f.path)
+      const imgRegex = /!\[.*?\]\((?![a-z]+:)([^)]+)\)/gi
+      const matches = [...content.matchAll(imgRegex)]
+      
+      // 提取纯文件名，并拼成仓库内的绝对路径（去重）
+      const imagesToDelete = Array.from(new Set(matches.map(m => {
+        const src = m[1].trim()
+        // 提取纯文件名，比如 /img/2025/a.jpg -> a.jpg
+        const fileName = src.split('/').pop()
+        return fileName ? `${config.imageDir.replace(/\/+$/, '')}/${fileName}` : null
+      }).filter(Boolean)))
+
+      // 2. 决定提示文案
+      let confirmMsg = `确定要删除《${f.name}》吗？此操作无法撤销。`
+      let needDeleteImages = false
+
+      if (imagesToDelete.length > 0) {
+        confirmMsg += `\n\n检测到文章引用了 ${imagesToDelete.length} 张本地图片。\n是否同时将图片从仓库中删除？（如果图片在其他文章中也有使用，请务必选择取消）`
+        needDeleteImages = window.confirm(confirmMsg)
+      } else {
+        if (!window.confirm(confirmMsg)) {
+          setActionLoading(null)
+          return
+        }
+      }
+
+      toast.show('正在删除文章...', 'info')
+      
+      // 3. 删除文章
       await deleteFile(config, f.path, `delete post: ${f.path}`)
+      
+      // 4. 如果需要，删除关联图片
+      if (needDeleteImages) {
+        toast.show('正在清理关联图片...', 'info')
+        for (const imgPath of imagesToDelete) {
+          try {
+            await deleteFile(config, imgPath!, `delete image: ${imgPath}`)
+          } catch (err) {
+            console.warn(`清理图片失败，可能不存在: ${imgPath}`, err)
+          }
+        }
+      }
+
       setFiles(prev => prev.filter(item => item.path !== f.path))
-      toast.show('文章已删除', 'success')
+      toast.show(needDeleteImages ? '文章及关联图片已清理' : '文章已删除', 'success')
     } catch (e: any) {
       toast.show(`删除失败：${e.message}`, 'error')
     } finally {
@@ -110,7 +153,7 @@ export default function FileListPage({
               <FontAwesomeIcon icon={faPlus} style={{ marginRight: 6 }} /> 新建
             </button>
             <button className="btn btn--outline" onClick={onOpenDrafts}>
-              <FontAwesomeIcon icon={faFilePen} style={{ marginRight: 6 }} /> 草稿箱
+              草稿箱{draftCount > 0 && <span className="badge badge--accent">{draftCount}</span>}
             </button>
             <button className="btn btn--outline" onClick={onOpenImages}>
               <FontAwesomeIcon icon={faImage} style={{ marginRight: 6 }} /> 资源库
@@ -155,7 +198,6 @@ export default function FileListPage({
                   className="btn btn--icon btn--ghost"
                   onClick={() => handleRename(f)}
                   disabled={actionLoading === f.path}
-                  aria-label="重命名"
                   title="重命名"
                 >
                   <FontAwesomeIcon icon={faPen} />
@@ -164,10 +206,9 @@ export default function FileListPage({
                   className="btn btn--icon btn--danger-ghost"
                   onClick={() => handleDelete(f)}
                   disabled={actionLoading === f.path}
-                  aria-label="删除"
                   title="删除"
                 >
-                  {actionLoading === f.path ? '…' : <FontAwesomeIcon icon={faXmark} />}
+                  {actionLoading === f.path ? '…' : <FontAwesomeIcon icon={faTrashCan} />}
                 </button>
               </li>
             ))}
