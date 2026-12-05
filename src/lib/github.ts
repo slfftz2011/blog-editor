@@ -328,7 +328,7 @@ export async function listImages(cfg: RepoConfig): Promise<ImageItem[]> {
 }
 
 export async function fetchHexoConfig(cfg: RepoConfig): Promise<{ root: string, postsPath: string, imageDir: string }> {
-  const defaults = { root: '/', postsPath: 'source/_posts', imageDir: 'source/images' }
+  const defaults = { root: '/', postsPath: 'source/_posts', imageDir: 'source/img' }
   try {
     const url = `${API}/repos/${cfg.owner}/${cfg.repo}/contents/_config.yml?ref=${cfg.branch}`
     const res = await fetch(url, { headers: headers(cfg.token) })

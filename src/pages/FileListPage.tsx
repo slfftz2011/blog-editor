@@ -83,43 +83,39 @@ export default function FileListPage({
     }
   }
 
-  // 👇 全新的删除逻辑，带图片清理
   async function handleDelete(f: FileItem) {
+    // 👇 第一次询问：是否删除文章
+    const step1 = window.confirm(`确定要删除《${f.name}》吗？此操作无法撤销。`)
+    if (!step1) return // 用户点了取消，直接中止
+
     setActionLoading(f.path)
     try {
-      // 1. 读取文章内容，提取所有非外链图片
+      // 1. 读取内容提取图片
       const { content } = await readFile(config, f.path)
       const imgRegex = /!\[.*?\]\((?![a-z]+:)([^)]+)\)/gi
       const matches = [...content.matchAll(imgRegex)]
       
-      // 提取纯文件名，并拼成仓库内的绝对路径（去重）
       const imagesToDelete = Array.from(new Set(matches.map(m => {
         const src = m[1].trim()
-        // 提取纯文件名，比如 /img/2025/a.jpg -> a.jpg
         const fileName = src.split('/').pop()
         return fileName ? `${config.imageDir.replace(/\/+$/, '')}/${fileName}` : null
       }).filter(Boolean)))
 
-      // 2. 决定提示文案
-      let confirmMsg = `确定要删除《${f.name}》吗？此操作无法撤销。`
       let needDeleteImages = false
 
+      // 👇 第二次询问：是否连带删除图片
       if (imagesToDelete.length > 0) {
-        confirmMsg += `\n\n检测到文章引用了 ${imagesToDelete.length} 张本地图片。\n是否同时将图片从仓库中删除？（如果图片在其他文章中也有使用，请务必选择取消）`
-        needDeleteImages = window.confirm(confirmMsg)
-      } else {
-        if (!window.confirm(confirmMsg)) {
-          setActionLoading(null)
-          return
-        }
+        needDeleteImages = window.confirm(
+          `检测到该文章引用了 ${imagesToDelete.length} 张本地图片。\n\n点击「确定」将一并删除这些图片。\n点击「取消」则保留图片（适合图片被多篇文章共用的情况）。`
+        )
       }
 
       toast.show('正在删除文章...', 'info')
       
-      // 3. 删除文章
+      // 2. 删除文章
       await deleteFile(config, f.path, `delete post: ${f.path}`)
       
-      // 4. 如果需要，删除关联图片
+      // 3. 按需删除图片
       if (needDeleteImages) {
         toast.show('正在清理关联图片...', 'info')
         for (const imgPath of imagesToDelete) {
@@ -132,7 +128,12 @@ export default function FileListPage({
       }
 
       setFiles(prev => prev.filter(item => item.path !== f.path))
-      toast.show(needDeleteImages ? '文章及关联图片已清理' : '文章已删除', 'success')
+      
+      if (needDeleteImages) {
+        toast.show('文章及图片已删除', 'success')
+      } else {
+        toast.show('文章已删除（保留图片）', 'success')
+      }
     } catch (e: any) {
       toast.show(`删除失败：${e.message}`, 'error')
     } finally {
