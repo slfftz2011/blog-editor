@@ -5,7 +5,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { 
   faBold, faItalic, faStrikethrough, faCode, faHeading, 
   faQuoteLeft, faListUl, faListOl, faLink, faCodeBranch, 
-  faSquareRootVariable, faTable, faMinus, faShareNodes 
+  faSquareRootVariable, faTable, faMinus, faShareNodes,
+  faCheckDouble, faCopy, faScissors, faPaste, faArrowLeft, faArrowRight 
 } from '@fortawesome/free-solid-svg-icons'
 
 export interface ToolbarApi {
@@ -15,6 +16,12 @@ export interface ToolbarApi {
   moveCursor: (dir: 'left' | 'right' | 'up' | 'down', select: boolean) => void
   insertTab: () => void
   focus: () => void
+  selectAll: () => void
+  copy: () => void
+  cut: () => void
+  paste: () => Promise<void>
+  moveToLineStart: () => void
+  moveToLineEnd: () => void
 }
 
 interface Props {
@@ -134,26 +141,44 @@ export function MarkdownToolbar({ api }: Props) {
   )
 }
 
-// ================= 2. 键盘辅助工具栏（下方） =================
 export function KeypadToolbar({ api }: Props) {
   const safeRun = useSafeRun(api)
   const [showSymbols, setShowSymbols] = useState(false)
 
-  // 桌面端不需要这个辅助键盘
   if (!isPocketEdition()) return null
 
   return (
     <div className="toolbar" style={{ background: 'var(--surface-hover)' }}>
       <div className="toolbar__row">
+        {/* 原有的 Tab 保留 */}
         <button className="toolbar__btn" style={{ flex: 1 }} onPointerDown={preventBlur} onClick={() => safeRun(a => a.insertTab())}>Tab</button>
-        <button className="toolbar__btn" style={{ flex: 1 }} onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveCursor('left', false))}>←</button>
-        <button className="toolbar__btn" style={{ flex: 1 }} onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveCursor('right', false))}>→</button>
-        <button className="toolbar__btn" style={{ flex: 1 }} onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveCursor('up', false))}>↑</button>
-        <button className="toolbar__btn" style={{ flex: 1 }} onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveCursor('down', false))}>↓</button>
+        
         <div className="toolbar__divider" />
-        <button className="toolbar__btn" style={{ flex: 1 }} onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveCursor('left', true))}>选左</button>
-        <button className="toolbar__btn" style={{ flex: 1 }} onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveCursor('right', true))}>选右</button>
+
+        <button className="toolbar__btn" title="全选" onPointerDown={preventBlur} onClick={() => safeRun(a => a.selectAll())}>
+          <FontAwesomeIcon icon={faCheckDouble} /> {/* 全选图标换成双勾 */}
+        </button>
+        <button className="toolbar__btn" title="复制" onPointerDown={preventBlur} onClick={() => safeRun(a => a.copy())}>
+          <FontAwesomeIcon icon={faCopy} />
+        </button>
+        <button className="toolbar__btn" title="剪切" onPointerDown={preventBlur} onClick={() => safeRun(a => a.cut())}>
+          <FontAwesomeIcon icon={faScissors} />
+        </button>
+        <button className="toolbar__btn" title="粘贴" onPointerDown={preventBlur} onClick={() => safeRun(a => a.paste())}>
+          <FontAwesomeIcon icon={faPaste} />
+        </button>
+        
         <div className="toolbar__divider" />
+        
+        <button className="toolbar__btn" title="光标移到行首" onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveToLineStart())}>
+          <FontAwesomeIcon icon={faArrowLeft} /> {/* 换成基础左箭头 */}
+        </button>
+        <button className="toolbar__btn" title="光标移到行尾" onPointerDown={preventBlur} onClick={() => safeRun(a => a.moveToLineEnd())}>
+          <FontAwesomeIcon icon={faArrowRight} /> {/* 换成基础右箭头 */}
+        </button>
+
+        <div className="toolbar__divider" />
+        
         <button 
           className={`toolbar__btn ${showSymbols ? 'is-active' : ''}`} 
           onPointerDown={preventBlur} 

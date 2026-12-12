@@ -23,6 +23,12 @@ export interface EditorApi {
   moveCursor: (dir: 'left' | 'right' | 'up' | 'down', select: boolean) => void
   insertTab: () => void
   focus: () => void
+  selectAll: () => void
+  copy: () => void
+  cut: () => void
+  paste: () => Promise<void>
+  moveToLineStart: () => void
+  moveToLineEnd: () => void
 }
 
 /**
@@ -137,6 +143,50 @@ export default function MarkdownEditor({ value, onChange, onReady }: Props) {
         view.focus()
       },
       focus: () => view.focus(),
+      selectAll: () => {
+        view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } })
+        view.focus()
+      },
+      copy: () => {
+        const { from, to } = view.state.selection.main
+        if (from !== to) {
+          const text = view.state.sliceDoc(from, to)
+          navigator.clipboard.writeText(text).catch(() => {})
+        }
+        view.focus()
+      },
+      cut: () => {
+        const { from, to } = view.state.selection.main
+        if (from !== to) {
+          const text = view.state.sliceDoc(from, to)
+          navigator.clipboard.writeText(text).catch(() => {})
+          view.dispatch({ changes: { from, to, insert: '' } })
+        }
+        view.focus()
+      },
+      paste: async () => {
+        try {
+          const text = await navigator.clipboard.readText()
+          if (text) {
+            view.dispatch(view.state.replaceSelection(text))
+          }
+        } catch (e) {
+          console.warn('读取剪贴板失败，系统可能限制了权限', e)
+        }
+        view.focus()
+      },
+      moveToLineStart: () => {
+        const pos = view.state.selection.main.head
+        const line = view.state.doc.lineAt(pos)
+        view.dispatch({ selection: { anchor: line.from } })
+        view.focus()
+      },
+      moveToLineEnd: () => {
+        const pos = view.state.selection.main.head
+        const line = view.state.doc.lineAt(pos)
+        view.dispatch({ selection: { anchor: line.to } })
+        view.focus()
+      },
     })
 
     return () => {
