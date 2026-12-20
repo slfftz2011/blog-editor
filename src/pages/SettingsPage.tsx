@@ -4,7 +4,7 @@ import { saveConfig, defaultConfig } from '../lib/storage'
 import { testConnection, fetchHexoConfig } from '../lib/github'
 import { useTheme } from '../lib/theme'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBookOpen, faBolt, faWandMagicSparkles } from '@fortawesome/free-solid-svg-icons'
+import { faBookOpen, faBolt, faWandMagicSparkles, faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 
 interface Props {
   initial: RepoConfig | null
@@ -12,11 +12,11 @@ interface Props {
   onCancel?: () => void
   onHelp?: () => void
   onOpenCreateRepo: () => void
-
+  onLogout?: () => void
 }
 
 
-export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpenCreateRepo }: Props) {
+export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpenCreateRepo, onLogout }: Props) {
   const [cfg, setCfg] = useState<RepoConfig>(initial ?? defaultConfig)
   const [testing, setTesting] = useState(false)
   const [fetchingConfig, setFetchingConfig] = useState(false)
@@ -56,13 +56,17 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
     }
   }
 
-  function handleSave() {
+  async function handleSave() {
     if (!cfg.token.trim()) {
       setResult({ ok: false, msg: 'PAT 不能为空' })
       return
     }
-    saveConfig(cfg)
-    onSaved(cfg)
+    try {
+      await saveConfig(cfg)
+      onSaved(cfg)
+    } catch (e: any) {
+      setResult({ ok: false, msg: `保存失败：${e.message}` })
+    }
   }
 
   return (
@@ -138,7 +142,13 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
           <Field label="Owner" value={cfg.owner} onChange={v => set('owner', v)} />
           <Field label="仓库名" value={cfg.repo} onChange={v => set('repo', v)} />
           <Field label="分支" value={cfg.branch} onChange={v => set('branch', v)} />
-          <Field label="PAT" type="password" value={cfg.token} onChange={v => set('token', v)} />
+          <Field
+            label="PAT"
+            type="password"
+            value={cfg.token}
+            onChange={v => set('token', v)}
+            hint="Fine-grained token，仅勾选目标仓库。日常写作只需 Contents + Workflow；一键建站另需 Administration + Pages。建议设置过期时间。"
+          />
           <Field label="博客域名" value={cfg.pagesBaseUrl} onChange={v => set('pagesBaseUrl', v)} hint="例如 https://username.github.io" />
         </section>
 
@@ -167,6 +177,24 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
           </button>
           {onCancel && <button className="btn btn--ghost" onClick={onCancel}>取消</button>}
         </div>
+
+        {/* P0-1：退出登录，清除本机加密凭据 */}
+        {initial && onLogout && (
+          <div style={{ marginTop: 'var(--space-6)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border)' }}>
+            <button
+              className="btn btn--ghost"
+              style={{ color: 'var(--error, #e5484d)' }}
+              onClick={() => {
+                if (window.confirm('退出登录将清除本机保存的 PAT 与仓库配置，确定继续？')) onLogout()
+              }}
+            >
+              <FontAwesomeIcon icon={faRightFromBracket} style={{ marginRight: 6 }} /> 退出登录并清除本机凭据
+            </button>
+            <p className="field__hint" style={{ marginTop: 6 }}>
+              PAT 已加密存储于本机，不会上传。退出后需重新填写才能使用。
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )

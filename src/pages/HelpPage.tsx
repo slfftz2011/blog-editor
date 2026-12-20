@@ -17,18 +17,24 @@ export default function HelpPage({ onBack }: Props) {
         </header>
 
         <Section title="1. 创建 PAT 与权限说明" defaultOpen>
-          <p>无论是新建博客还是连接已有博客，你都需要一个 GitHub 的个人访问令牌 (PAT)。</p>
-          <p><b>创建方式</b>：浏览器打开 <code>github.com/settings/personal-access-tokens</code>，点击 Generate new token (Fine-grained)。</p>
-          <p><b>必须勾选的权限</b>：</p>
+          <p>无论是新建博客还是连接已有博客，你都需要一个 GitHub 的细粒度个人访问令牌（Fine-grained PAT）。</p>
+          <p><b>创建方式</b>：打开 <code>github.com/settings/personal-access-tokens</code>，点击 <b>Generate new token (Fine-grained)</b>。</p>
+          <p><b>推荐的安全设置</b>：</p>
           <ul>
-            <li><b>Contents</b>: Read and write（用于读写文章、图片）</li>
-            <li><b>Administration</b>: Read and write（用于一键建站、创建仓库）</li>
-            <li><b>Workflow</b>: Read and write（用于触发自动部署）</li>
-            <li><b>Pages</b>: Read and write（用于开启并配置网站托管）</li>
+            <li><b>Resource owner</b> 选你自己的账号；<b>Repository access</b> 只勾选「仅选择仓库」并选中你的博客仓库，切勿选全部。</li>
+            <li><b>Expiration</b> 设置过期时间（如 90 天），到期后重新生成即可，降低长期泄露风险。</li>
+          </ul>
+          <p><b>按用途最小授权</b>（只勾需要的，不要一上来全开）：</p>
+          <ul>
+            <li><b>日常写文章 / 传图（连接已有仓库）</b>：<code>Contents</code> Read and write、<code>Workflow</code> Read and write，两项即可。</li>
+            <li><b>一键建站（额外、临时）</b>：再加 <code>Administration</code>（创建仓库/改设置）与 <code>Pages</code>（开启托管）。建站完成后，可在 GitHub 上把这两项权限移除，只留日常两项。</li>
           </ul>
           <p className="text-danger">
             <FontAwesomeIcon icon={faTriangleExclamation} style={{ marginRight: 6 }} />
-            PAT 仅保存在本机浏览器 localStorage，不会上传到任何服务器，请妥善保管。
+            PAT 会加密后保存在本机（Web Crypto AES-GCM），不会以明文出现在 localStorage，也不会上传到任何服务器。用完可在「仓库配置」页点「退出登录」彻底清除。
+          </p>
+          <p className="text-sm text-secondary">
+            说明：纯前端应用无法做到绝对不可读，加密能显著提高直接窃取门槛；真正的账号安全依赖于「最小权限 + 设置过期时间 + 只用单仓库」。
           </p>
         </Section>
 
@@ -66,7 +72,7 @@ export default function HelpPage({ onBack }: Props) {
 
         <Section title="常见问题">
           <p><b>Q：一键建站时提示权限不足？</b></p>
-          <p>A：请往上翻看第 1 步，确保你的 Fine-grained PAT 勾选了 Administration、Workflow、Pages 等权限。</p>
+          <p>A：一键建站需要额外权限。请往上翻看第 1 步，确认你的 Fine-grained PAT 对目标仓库勾选了 Administration（建仓库/改设置）、Workflow、Pages 三项；日常写文章则只需 Contents 与 Workflow。</p>
           <p><b>Q：文章保存后，博客没更新？</b></p>
           <p>A：进入仓库的 Actions 页面查看工作流。如果显示黄灯表示正在排队/构建中，如果是红灯，点进去查看具体报错。</p>
           <p><b>Q：预览里刚插入的图片裂开了？</b></p>

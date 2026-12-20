@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { App as CapApp } from '@capacitor/app' // 👈 引入 Capacitor 拦截
 import { Capacitor } from '@capacitor/core'
-import { loadConfig, saveConfig } from './lib/storage'
+import { loadConfig, saveConfig, clearCredentials } from './lib/storage'
 import type { RepoConfig } from './types'
 import SettingsPage from './pages/SettingsPage'
 import FileListPage from './pages/FileListPage'
@@ -68,25 +68,36 @@ function getPageFromHash(hash: string, hasConfig: boolean): Page {
 // ====================================================
 
 export default function App() {
-  const [initialConfig] = useState<RepoConfig | null>(() => {
-    const c = loadConfig()
-    return c.token ? c : null
-  })
-  const [config, setConfig] = useState<RepoConfig | null>(initialConfig)
-  
+  const [config, setConfig] = useState<RepoConfig | null>(null)
+  const [booting, setBooting] = useState(true)
+
   // 初始化时直接从 Hash 读取（防止刷新丢失状态）
-  const [page, setPage] = useState<Page>(() => getPageFromHash(window.location.hash, !!initialConfig))
+  const [page, setPage] = useState<Page>(() => getPageFromHash(window.location.hash, false))
   const [refreshKey, setRefreshKey] = useState(0)
+
+  // 0. 异步解密加载配置（token 加密存储，读取需 await）
+  useEffect(() => {
+    let alive = true
+    loadConfig().then(c => {
+      if (!alive) return
+      const hasCfg = !!c.token
+      setConfig(hasCfg ? c : null)
+      setPage(getPageFromHash(window.location.hash, hasCfg))
+      setBooting(false)
+    })
+    return () => { alive = false }
+  }, [])
 
   // 1. 监听 Hash 变化（应用内返回按钮、浏览器侧滑、APK侧滑）
   useEffect(() => {
+    if (booting) return
     const handleUrlChange = () => {
       setPage(getPageFromHash(window.location.hash, !!config))
       setRefreshKey(k => k + 1)
     }
     window.addEventListener('popstate', handleUrlChange)
     window.addEventListener('hashchange', handleUrlChange)
-    
+
     // 确保初始有 hash
     if (!window.location.hash) {
       window.history.replaceState(null, '', getHashFromPage(page))
@@ -96,7 +107,7 @@ export default function App() {
       window.removeEventListener('popstate', handleUrlChange)
       window.removeEventListener('hashchange', handleUrlChange)
     }
-  }, [config])
+  }, [config, booting])
 
   // 2. 拦截 Android APK 的物理返回键/侧滑
   useEffect(() => {
@@ -132,6 +143,15 @@ export default function App() {
     navigate({ name: 'editor', path, isNew, backTo })
   }
 
+  // 启动解密未完成前显示占位，避免误跳到设置页或出现闪烁
+  if (booting) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', color: 'var(--text-secondary)' }}>
+        正在加载…
+      </div>
+    )
+  }
+
   if (page.name === 'help') {
     return (
       <div className="animate-fade-in" key="help">
@@ -146,9 +166,9 @@ export default function App() {
         <CreateRepoPage
           initial={config}
           onBack={() => window.history.back()}
-          onCreated={newConfig => {
+          onCreated={async newConfig => {
             setConfig(newConfig)
-            saveConfig(newConfig)
+            await saveConfig(newConfig)
             navigate({ name: 'files' }, true) // 建站完成替换历史
           }}
         />
@@ -161,9 +181,15 @@ export default function App() {
       <div className="animate-fade-in" key="settings">
         <SettingsPage
           initial={config}
-          onSaved={cfg => {
+          onSaved={async cfg => {
             setConfig(cfg)
+            await saveConfig(cfg)
             navigate({ name: 'files' }, true)
+          }}
+          onLogout={() => {
+            clearCredentials()
+            setConfig(null)
+            navigate({ name: 'settings' }, true)
           }}
           onCancel={config ? () => window.history.back() : undefined}
           onHelp={() => navigate({ name: 'help', from: 'settings' })}
