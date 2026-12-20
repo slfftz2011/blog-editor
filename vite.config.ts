@@ -49,6 +49,6 @@ export default defineConfig({
   ],
   base: './',
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.GITHUB_REF_NAME || '0.1.3'),
+    __APP_VERSION__: JSON.stringify(process.env.GITHUB_REF_NAME || '0.2.4'),
   },
 })

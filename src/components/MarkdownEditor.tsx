@@ -29,6 +29,14 @@ export interface EditorApi {
   paste: () => Promise<void>
   moveToLineStart: () => void
   moveToLineEnd: () => void
+  /** 当前光标（选区 head）在文档中的位置，用作选择锚点 */
+  getCursor: () => number
+  /** 选择模式下：保持锚点，向目标方向逐字符扩展选区 */
+  selectChar: (dir: 'left' | 'right') => void
+  /** 选中当前光标所在的行（行首到行尾） */
+  selectCurrentLine: () => void
+  /** 行首尾模式下：从锚点一次性选到该行行首 / 行尾 */
+  selectToLineEdge: (dir: 'left' | 'right', anchor: number) => void
 }
 
 /**
@@ -185,6 +193,24 @@ export default function MarkdownEditor({ value, onChange, onReady }: Props) {
         const pos = view.state.selection.main.head
         const line = view.state.doc.lineAt(pos)
         view.dispatch({ selection: { anchor: line.to } })
+        view.focus()
+      },
+      getCursor: () => view.state.selection.main.head,
+      selectChar: dir => {
+        const cmd = dir === 'left' ? selectCharLeft : selectCharRight
+        cmd(view)
+        view.focus()
+      },
+      selectCurrentLine: () => {
+        const line = view.state.doc.lineAt(view.state.selection.main.head)
+        view.dispatch({ selection: { anchor: line.from, head: line.to } })
+        view.focus()
+      },
+      selectToLineEdge: (dir, anchor) => {
+        const line = view.state.doc.lineAt(anchor)
+        view.dispatch({
+          selection: { anchor, head: dir === 'left' ? line.from : line.to },
+        })
         view.focus()
       },
     })
