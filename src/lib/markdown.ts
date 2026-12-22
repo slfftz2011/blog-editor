@@ -16,7 +16,7 @@ function renderMath(src: string, displayMode: boolean): string {
     return katex.renderToString(src, {
       displayMode,
       throwOnError: false,
-      trust: true,
+      trust: false, // P0-2: 禁止 \href / \url 等产生可执行或任意协议链接
       strict: false,
       output: 'html',
     })

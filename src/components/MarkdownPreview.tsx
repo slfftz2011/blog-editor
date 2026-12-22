@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef } from 'react'
 import mermaid from 'mermaid'
 import type { RepoConfig } from '../types'
 import { createMarkdown } from '../lib/markdown'
+import { sanitizeHtml, escapeHtml } from '../lib/sanitize'
 
-mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' })
+// P0-2: strict 阻止 Mermaid 图表内嵌 HTML/JS 执行
+mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' })
 let mermaidCounter = 0
 
 interface Props {
@@ -14,7 +16,11 @@ interface Props {
 
 export default function MarkdownPreview({ config, content, pendingImages = [] }: Props) {
   const ref = useRef<HTMLDivElement>(null)
-  const html = useMemo(() => createMarkdown(config).render(content), [config, content])
+  // P0-2: markdown-it 开启 html:true，注入 DOM 前必须消毒
+  const html = useMemo(
+    () => sanitizeHtml(createMarkdown(config).render(content)),
+    [config, content],
+  )
 
   useEffect(() => {
     const root = ref.current
@@ -120,9 +126,11 @@ export default function MarkdownPreview({ config, content, pendingImages = [] }:
         const id = `mmd-${++mermaidCounter}`
         try {
           const { svg } = await mermaid.render(id, code)
-          if (!cancelled) node.innerHTML = svg
+          // P0-2: 渲染出的 SVG 同样消毒后再注入
+          if (!cancelled) node.innerHTML = sanitizeHtml(svg)
         } catch (e: any) {
-          if (!cancelled) node.innerHTML = `<pre class="mermaid-error">Mermaid 错误: ${e.message}</pre>`
+          // P0-2: 错误消息转义，防止异常文本注入 DOM
+          if (!cancelled) node.innerHTML = `<pre class="mermaid-error">Mermaid 错误: ${escapeHtml(String(e.message))}</pre>`
         }
       }
     })()

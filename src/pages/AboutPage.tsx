@@ -2,6 +2,7 @@ import { useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import { openExternal } from '../lib/external'
 import { checkUpdate, UpdateInfo } from '../lib/updater'
+import { sanitizeHtml } from '../lib/sanitize'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCodeBranch, faHistory, faCloudArrowDown } from '@fortawesome/free-solid-svg-icons'
 
@@ -107,7 +108,7 @@ export default function AboutPage({ onBack }: Props) {
                 <div 
                   className="markdown-body code-block" 
                   style={{ padding: 12, maxHeight: 200, overflowY: 'auto' }}
-                  dangerouslySetInnerHTML={{ __html: md.render(update.notes) }} 
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(md.render(update.notes)) }} 
                 />
               )}
               <div className="update-panel__actions">
