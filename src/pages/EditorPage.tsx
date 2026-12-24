@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RepoConfig } from '../types'
-import { readFile, writeFile, uploadBinaryFile } from '../lib/github'
+import { readFile, writeFile, writeFileForce, uploadBinaryFile, isConflictError } from '../lib/github'
 import { pickImage } from '../lib/camera'
 import { saveDraft, loadDraft, clearDraft } from '../lib/draft'
 import { useToast } from '../lib/toast'
@@ -40,6 +40,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [conflict, setConflict] = useState(false)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [mode, setMode] = useState<Mode>('edit')
   const [draftPrompt, setDraftPrompt] = useState<{ content: string; savedAt: number } | null>(null)
@@ -151,6 +152,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
   async function handleSave() {
     setSaving(true)
     setError(null)
+    setConflict(false)
     try {
       let finalContent = content
       if (pendingImages.length > 0) {
@@ -173,11 +175,72 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       toast.show('已提交到 GitHub', 'success')
       onSaved()
     } catch (e: any) {
-      setError(e.message)
-      toast.show(`保存失败：${e.message}`, 'error')
+      if (isConflictError(e)) {
+        // P0-3: 先把本地内容强制落草稿保底，再让用户选择处理方式，绝不直接丢弃
+        saveDraft(path, content, isNew)
+        setDraftSavedAt(Date.now())
+        setConflict(true)
+        toast.show('远端已变更，本地内容已暂存为草稿，请选择处理方式', 'error')
+      } else {
+        setError(e.message)
+        toast.show(`保存失败：${e.message}`, 'error')
+      }
     } finally {
       setSaving(false)
     }
+  }
+
+  // P0-3 冲突处理 1：放弃本地改动，重新加载远端最新版本
+  async function handleConflictReload() {
+    setSaving(true)
+    try {
+      const { content: remote, sha: freshSha } = await readFile(config, path)
+      setContent(remote)
+      setSha(freshSha)
+      baselineRef.current = remote
+      clearDraft(path)
+      setDraftSavedAt(null)
+      setConflict(false)
+      setError(null)
+      toast.show('已加载远端最新版本（本地改动已放弃）', 'info')
+    } catch (e: any) {
+      setError(e.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // P0-3 冲突处理 2：以本地内容为准，重新取最新 SHA 后强制覆盖远端
+  async function handleConflictForce() {
+    setSaving(true)
+    try {
+      const message = `update (resolve conflict): ${path}`
+      await writeFileForce(config, path, content, message)
+      const fresh = await readFile(config, path)
+      setSha(fresh.sha)
+      baselineRef.current = content
+      clearDraft(path)
+      setDraftSavedAt(null)
+      setConflict(false)
+      setError(null)
+      setSavedAt(Date.now())
+      toast.show('已按本地内容覆盖远端', 'success')
+      onSaved()
+    } catch (e: any) {
+      setError(e.message)
+      toast.show(`覆盖失败：${e.message}`, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // P0-3 冲突处理 3：保留本地草稿，退出编辑页稍后处理
+  function handleConflictKeepDraft() {
+    saveDraft(path, content, isNew)
+    setDraftSavedAt(Date.now())
+    setConflict(false)
+    toast.show('本地内容已存入草稿箱，可稍后从草稿箱恢复', 'info')
+    onBack()
   }
 
   if (loading) return <div className="editor-shell"><div className="empty">加载中…</div></div>
@@ -243,6 +306,19 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       </div>
 
       {showToolbar && <MarkdownToolbar api={() => editorApi.current} />}
+      {conflict && (
+        <div className="conflict-banner">
+          <div className="conflict-banner__title">保存冲突：远端文件已变更</div>
+          <div className="conflict-banner__desc">
+            其他设备或网页修改了这篇文章，直接保存会覆盖对方改动。本地内容已暂存为草稿，请选择处理方式：
+          </div>
+          <div className="conflict-banner__actions">
+            <button className="btn btn--primary" onClick={handleConflictReload} disabled={saving}>重新加载远端</button>
+            <button className="btn btn--outline" onClick={handleConflictForce} disabled={saving}>强制覆盖</button>
+            <button className="btn btn--ghost" onClick={handleConflictKeepDraft} disabled={saving}>保留草稿退出</button>
+          </div>
+        </div>
+      )}
       {error && <div className="editor-error">{error}</div>}
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

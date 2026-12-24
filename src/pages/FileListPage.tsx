@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RepoConfig, FileItem } from '../types'
-import { listMdFiles, deleteFile, renameFile, readFile } from '../lib/github'
+import { listMdFiles, deleteFile, renameFile, readFile, isConflictError } from '../lib/github'
 import { listDrafts } from '../lib/draft'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -77,7 +77,11 @@ export default function FileListPage({
       ))
       toast.show('文章已重命名', 'success')
     } catch (e: any) {
-      toast.show(`重命名失败：${e.message}`, 'error')
+      if (isConflictError(e)) {
+        toast.show('重命名失败：远端文件已变更，请刷新列表后重试', 'error')
+      } else {
+        toast.show(`重命名失败：${e.message}`, 'error')
+      }
     } finally {
       setActionLoading(null)
     }
@@ -135,7 +139,11 @@ export default function FileListPage({
         toast.show('文章已删除（保留图片）', 'success')
       }
     } catch (e: any) {
-      toast.show(`删除失败：${e.message}`, 'error')
+      if (isConflictError(e)) {
+        toast.show('删除失败：远端文件已变更，请刷新列表后重试', 'error')
+      } else {
+        toast.show(`删除失败：${e.message}`, 'error')
+      }
     } finally {
       setActionLoading(null)
     }

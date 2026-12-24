@@ -130,6 +130,21 @@ export async function injectWorkflowsToRepo(cfg: RepoConfig, repoName: string, b
   await writeFile(repoCfg, '.github/workflows/deploy.yml', WORKFLOW_DEPLOY_YML, 'ci: update deploy workflow')
 }
 
+/** P0-3: 409 SHA 冲突专用错误类型，供调用方区分冲突与普通错误 */
+export class ConflictError extends Error {
+  constructor(message?: string) {
+    super(
+      message ||
+        '保存冲突：远端文件已被其他设备或网页修改（SHA 不匹配）。请选择「重新加载远端」或「强制覆盖」，以免丢失改动。',
+    )
+    this.name = 'ConflictError'
+  }
+}
+
+export function isConflictError(e: unknown): e is ConflictError {
+  return e instanceof ConflictError || (e instanceof Error && e.name === 'ConflictError')
+}
+
 async function handle(res: Response): Promise<Response> {
   if (res.ok) return res
   let msg = `HTTP ${res.status}`
@@ -139,7 +154,10 @@ async function handle(res: Response): Promise<Response> {
     if (data.message) msg = data.message
     if (data.errors) msg += ` (${JSON.stringify(data.errors)})`
   } catch {}
-  
+
+  // P0-3: 409 表示基于旧 SHA 写入被拒，交由调用方引导用户决策，不直接丢数据
+  if (res.status === 409) throw new ConflictError()
+
   if (res.status === 401) msg = '认证失败：PAT 无效或已过期'
   else if (res.status === 403) {
     if (msg.includes('rate limit')) {
@@ -149,7 +167,7 @@ async function handle(res: Response): Promise<Response> {
     }
   }
   else if (res.status === 404) msg = '仓库或路径不存在'
-  
+
   throw new Error(msg)
 }
 
@@ -216,6 +234,28 @@ export async function writeFile(
     body: JSON.stringify(body),
   })
   await handle(res)
+}
+
+/**
+ * P0-3: 冲突后强制覆盖——重新读取远端最新 SHA 再提交本地内容。
+ * 若远端文件已被删除（404），则以无 SHA 方式重新创建。
+ */
+export async function writeFileForce(
+  cfg: RepoConfig,
+  path: string,
+  content: string,
+  message: string,
+): Promise<void> {
+  const getUrl = `${API}/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(path)}?ref=${cfg.branch}`
+  const getRes = await fetch(getUrl, { headers: headers(cfg.token) })
+  let sha: string | undefined
+  if (getRes.ok) {
+    const data = await getRes.json()
+    sha = data.sha
+  } else if (getRes.status !== 404) {
+    await handle(getRes)
+  }
+  await writeFile(cfg, path, content, message, sha)
 }
 
 export async function uploadBinaryFile(

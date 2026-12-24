@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RepoConfig } from '../types'
-import { listImages, deleteFile, ImageItem } from '../lib/github'
+import { listImages, deleteFile, ImageItem, isConflictError } from '../lib/github'
 import { useToast } from '../lib/toast'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faFolder, faXmark, faArrowLeft } from '@fortawesome/free-solid-svg-icons'
@@ -62,7 +62,11 @@ export default function ImageListPage({ config, onBack }: Props) {
       setImages(prev => prev.filter(i => i.path !== img.path))
       toast.show('图片已删除', 'success')
     } catch (e: any) {
-      toast.show(`删除失败：${e.message}`, 'error')
+      if (isConflictError(e)) {
+        toast.show('删除失败：远端文件已变更，请返回列表刷新后重试', 'error')
+      } else {
+        toast.show(`删除失败：${e.message}`, 'error')
+      }
     } finally {
       setDeleting(null)
     }

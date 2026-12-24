@@ -295,6 +295,22 @@
     flex-shrink: 0;
   }
 
+  /* P0-3 保存冲突处理条 */
+  .conflict-banner {
+    padding: var(--space-3);
+    font-size: var(--text-sm);
+    background: rgba(245, 158, 11, 0.12);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .conflict-banner__title { font-weight: 600; color: #b45309; margin-bottom: 4px; }
+  .conflict-banner__desc { color: var(--text-secondary); line-height: 1.5; }
+  .conflict-banner__actions {
+    display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3);
+  }
+  [data-theme="dark"] .conflict-banner { background: rgba(245, 158, 11, 0.16); }
+  [data-theme="dark"] .conflict-banner__title { color: #fbbf24; }
+
   /* 页面淡入动画 */
 .animate-fade-in {
   animation: fadeIn 0.25s ease-out;
