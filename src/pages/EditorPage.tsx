@@ -8,6 +8,7 @@ import MarkdownEditor, { EditorApi } from '../components/MarkdownEditor'
 import MarkdownPreview from '../components/MarkdownPreview'
 import { MarkdownToolbar, KeypadToolbar } from '../components/EditorToolbar'
 import FrontmatterModal from '../components/FrontmatterModal'
+import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { 
   faArrowLeft, faSliders, faImage, 
@@ -243,7 +244,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
     onBack()
   }
 
-  if (loading) return <div className="editor-shell"><div className="empty">加载中…</div></div>
+  if (loading) return <div className="editor-shell"><div className="empty"><Spinner label="加载中…" /></div></div>
 
   const showToolbar = mode !== 'preview'
 
@@ -282,8 +283,8 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
           )}
         </div>
 
-        <button className="btn btn--icon btn--primary" onClick={handleSave} disabled={saving} title="保存">
-          <FontAwesomeIcon icon={faFloppyDisk} />
+        <button className="btn btn--icon btn--primary" onClick={handleSave} disabled={saving} title={saving ? '保存中…' : '保存'}>
+          {saving ? <Spinner size="sm" /> : <FontAwesomeIcon icon={faFloppyDisk} />}
         </button>
       </div>
 

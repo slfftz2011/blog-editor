@@ -11,6 +11,7 @@ import HelpPage from './pages/HelpPage'
 import AboutPage from './pages/AboutPage'
 import ImageListPage from './pages/ImageListPage'
 import CreateRepoPage from './pages/CreateRepoPage'
+import { Spinner } from './components/Spinner'
 
 type BackTo = 'files' | 'drafts'
 
@@ -146,8 +147,8 @@ export default function App() {
   // 启动解密未完成前显示占位，避免误跳到设置页或出现闪烁
   if (booting) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', color: 'var(--text-secondary)' }}>
-        正在加载…
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+        <Spinner size="lg" label="正在加载…" />
       </div>
     )
   }

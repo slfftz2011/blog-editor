@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { RepoConfig } from '../types'
 import { listImages, deleteFile, ImageItem, isConflictError } from '../lib/github'
 import { useToast } from '../lib/toast'
+import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faFolder, faXmark, faArrowLeft } from '@fortawesome/free-solid-svg-icons'
 
@@ -87,7 +88,7 @@ export default function ImageListPage({ config, onBack }: Props) {
           <span className="badge">{images.length} 张</span>
         </header>
 
-        {loading && <p className="text-secondary text-sm">正在扫描图片...</p>}
+        {loading && <Spinner inline label="正在扫描图片…" />}
         {error && <div className="alert alert--error">{error}</div>}
         {!loading && !error && images.length === 0 && <div className="empty">没有找到图片</div>}
 

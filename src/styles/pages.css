@@ -327,3 +327,123 @@
     transform: translateY(0);
   }
 }
+
+/* ---------- 统一加载指示器 ---------- */
+.spinner-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  padding: var(--space-4);
+}
+.spinner-wrap--inline {
+  flex-direction: row;
+  padding: 0;
+}
+.spinner { color: var(--accent); }
+.spinner--sm { font-size: 12px; }
+.spinner--md { font-size: 20px; }
+.spinner--lg { font-size: 28px; }
+.spinner-label { line-height: 1.4; }
+
+/* ---------- 危险操作确认弹窗 ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+  animation: modalFadeIn 0.18s var(--ease);
+}
+.modal-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-5);
+  animation: modalPopIn 0.22s var(--ease);
+}
+.modal-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.modal-card__icon {
+  color: var(--danger);
+  font-size: var(--text-lg);
+}
+.modal-card__title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--text-primary);
+}
+.modal-card__close { margin-left: auto; }
+.modal-card__desc {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.modal-card__bullets {
+  margin: var(--space-3) 0 0;
+  padding-left: 18px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.8;
+}
+.modal-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+@keyframes modalFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modalPopIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---------- Toast 入场动画 ---------- */
+.toast-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px 16px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 14px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  pointer-events: auto;
+  max-width: 90vw;
+  word-break: break-word;
+  animation: toastIn 0.24s var(--ease);
+}
+.toast-item--success { background: #2e7d32; }
+.toast-item--error { background: #c62828; }
+.toast-item--info { background: #334155; }
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---------- 按钮按压微反馈 ---------- */
+.btn {
+  transition: transform 100ms var(--ease), background-color var(--duration) var(--ease), opacity var(--duration) var(--ease);
+}
+.btn:active:not(:disabled) { transform: scale(0.98); }

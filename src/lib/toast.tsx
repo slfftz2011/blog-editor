@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useState } from 'react'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCircleCheck, faCircleXmark, faCircleInfo } from '@fortawesome/free-solid-svg-icons'
 
 type ToastType = 'success' | 'error' | 'info'
 
@@ -11,6 +13,12 @@ interface ToastItem {
 const ToastContext = createContext<{ show: (msg: string, type?: ToastType) => void }>({
   show: () => {},
 })
+
+const TOAST_ICON = {
+  success: faCircleCheck,
+  error: faCircleXmark,
+  info: faCircleInfo,
+}
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([])
@@ -40,23 +48,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         }}
       >
         {toasts.map(t => (
-          <div
-            key={t.id}
-            style={{
-              padding: '10px 18px',
-              marginBottom: 8,
-              borderRadius: 8,
-              background:
-                t.type === 'success' ? '#2e7d32' : t.type === 'error' ? '#c62828' : '#333',
-              color: '#fff',
-              fontSize: 14,
-              boxShadow: '0 4px 16px rgba(0,0,0,0.2)',
-              pointerEvents: 'auto',
-              maxWidth: '90vw',
-              wordBreak: 'break-word',
-            }}
-          >
-            {t.message}
+          <div key={t.id} className={`toast-item toast-item--${t.type}`}>
+            <FontAwesomeIcon icon={TOAST_ICON[t.type]} />
+            <span>{t.message}</span>
           </div>
         ))}
       </div>

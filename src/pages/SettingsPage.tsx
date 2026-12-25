@@ -3,6 +3,7 @@ import type { RepoConfig } from '../types'
 import { saveConfig, defaultConfig } from '../lib/storage'
 import { testConnection, fetchHexoConfig } from '../lib/github'
 import { useTheme } from '../lib/theme'
+import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBookOpen, faBolt, faWandMagicSparkles, faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 
@@ -173,7 +174,7 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
         <div className="settings-actions">
           <button className="btn btn--primary" onClick={handleSave}>保存并进入</button>
           <button className="btn btn--outline" onClick={handleTest} disabled={testing}>
-            {testing ? '测试中…' : '测试连接'}
+            {testing ? <Spinner size="sm" inline label="测试中…" /> : '测试连接'}
           </button>
           {onCancel && <button className="btn btn--ghost" onClick={onCancel}>取消</button>}
         </div>

@@ -123,11 +123,67 @@ jobs:
           publish_dir: ./public
           force_orphan: true
 `
+// 注意：deploy.yml 的 force_orphan: true 仅重建 main（纯部署产物分支），
+// 文章源码保存在 dev 分支，不会被覆盖。请勿在 main 上手动存放内容。
+export const WORKFLOW_DEPLOY_YML_NOTE = 'main 为部署产物分支，由 Deploy Blog 工作流独占管理'
+
 // 仅向现有仓库注入（覆盖）工作流
 export async function injectWorkflowsToRepo(cfg: RepoConfig, repoName: string, branch: string) {
   const repoCfg = { ...cfg, repo: repoName, branch }
   await writeFile(repoCfg, '.github/workflows/setup.yml', WORKFLOW_SETUP_YML, 'ci: update setup workflow')
   await writeFile(repoCfg, '.github/workflows/deploy.yml', WORKFLOW_DEPLOY_YML, 'ci: update deploy workflow')
+}
+
+/**
+ * P0-4: 覆盖前为指定分支创建只读备份分支（指向当前 commit），返回备份分支名。
+ * 分支不存在时返回 null，调用方无需备份。
+ */
+export async function backupBranch(
+  cfg: RepoConfig,
+  repoName: string,
+  branch: string,
+): Promise<string | null> {
+  const refRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/ref/heads/${branch}`, {
+    headers: headers(cfg.token),
+  })
+  if (refRes.status === 404) return null
+  await handle(refRes)
+  const refData = await refRes.json()
+  const sha: string | undefined = refData.object?.sha
+  if (!sha) return null
+
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)
+  const rand = Math.random().toString(36).slice(2, 6)
+  const backupName = `backup-${branch}-${stamp}-${rand}`
+  const createRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs`, {
+    method: 'POST',
+    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: `refs/heads/${backupName}`, sha }),
+  })
+  await handle(createRes)
+  return backupName
+}
+
+/**
+ * P0-4: 覆盖前备份当前默认分支与目标分支，返回新建的备份分支名列表。
+ */
+export async function backupBeforeOverwrite(
+  cfg: RepoConfig,
+  repoName: string,
+  targetBranch: string,
+): Promise<string[]> {
+  const repoRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
+    headers: headers(cfg.token),
+  })
+  await handle(repoRes)
+  const repoData = await repoRes.json()
+  const branches = new Set<string>([repoData.default_branch || 'main', targetBranch])
+  const names: string[] = []
+  for (const b of branches) {
+    const name = await backupBranch(cfg, repoName, b)
+    if (name) names.push(name)
+  }
+  return names
 }
 
 /** P0-3: 409 SHA 冲突专用错误类型，供调用方区分冲突与普通错误 */
@@ -410,17 +466,22 @@ export async function triggerSetupWorkflow(
   themeId: string,
 ): Promise<void> {
   // 1. 确保 Actions 被启用（新仓库默认可能禁用了）
-  await fetch(`${API}/repos/${cfg.owner}/${repoName}/actions/permissions`, {
+  // P0-4: 校验响应；仅 403/404 降级（新仓库 Actions 默认启用，最小权限 PAT 可能无权改此设置）
+  const permRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/actions/permissions`, {
     method: 'PUT',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ enabled: true }),
   })
+  if (!permRes.ok && permRes.status !== 403 && permRes.status !== 404) {
+    await handle(permRes)
+  }
 
   // 2. 等待 1.5 秒，让 GitHub 后端的索引同步（防止报 404 找不到 workflow）
   await new Promise((r) => setTimeout(r, 1500))
 
   // 3. 获取仓库默认分支
   const repoRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}`, { headers: headers(cfg.token) })
+  await handle(repoRes)
   const repoData = await repoRes.json()
   const defaultBranch = repoData.default_branch || 'dev'
 
@@ -446,14 +507,17 @@ export async function setupRepoAfterCreate(
   cfg: RepoConfig,
   repoName: string,
 ): Promise<void> {
-  // 1. 设置 Actions 权限为 Read and write
-  await fetch(`${API}/repos/${cfg.owner}/${repoName}/actions/permissions/workflow`, {
+  // 1. 设置 Actions 权限为 Read and write（P0-4: 校验响应，403/404 降级）
+  const wfPermRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/actions/permissions/workflow`, {
     method: 'PUT',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ default_workflow_permissions: 'write' }),
   })
+  if (!wfPermRes.ok && wfPermRes.status !== 403 && wfPermRes.status !== 404) {
+    await handle(wfPermRes)
+  }
 
-  // 2. 配置 Pages（先查再建/改）
+  // 2. 配置 Pages（先查再建/改，P0-4: 逐请求校验）
   const pagesUrl = `${API}/repos/${cfg.owner}/${repoName}/pages`
   const checkRes = await fetch(pagesUrl, { headers: headers(cfg.token) })
   const bodyData = JSON.stringify({
@@ -462,24 +526,30 @@ export async function setupRepoAfterCreate(
   })
 
   if (checkRes.status === 404) {
-    await fetch(pagesUrl, {
+    const createPageRes = await fetch(pagesUrl, {
       method: 'POST',
       headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
       body: bodyData,
     })
+    await handle(createPageRes)
   } else if (checkRes.ok) {
-    await fetch(pagesUrl, {
+    const updatePageRes = await fetch(pagesUrl, {
       method: 'PUT',
       headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
       body: bodyData,
     })
+    await handle(updatePageRes)
+  } else {
+    await handle(checkRes)
   }
 }
 
 export async function populateHexoFiles(
   cfg: RepoConfig,
   repoName: string,
-  targetBranch: string = 'dev'
+  targetBranch: string = 'dev',
+  /** P0-4: 仅当显式确认覆盖现有分支时才允许 force 强推，防止误覆盖 */
+  allowForceOverwrite: boolean = false,
 ): Promise<void> {
   // 1. 获取 main 分支的头部 commit
   let latestCommitSha = ''
@@ -557,7 +627,7 @@ tags:
   await handle(newCommitRes)
   const newCommitObj = await newCommitRes.json()
 
-  // 6. 直接创建 targetBranch (dev)，如果存在则强制覆盖
+  // 6. 创建 targetBranch (dev)；若已存在，仅在显式允许时才 force 覆盖
   const refRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs`, {
     method: 'POST',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
@@ -566,23 +636,30 @@ tags:
       sha: newCommitObj.sha,
     }),
   })
-  
+
   if (refRes.status === 422) {
-    await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs/heads/${targetBranch}`, {
+    if (!allowForceOverwrite) {
+      throw new Error(
+        `分支 ${targetBranch} 已存在，为避免误覆盖，已中止操作。请在「开发者选项」中确认覆盖并备份后再试。`,
+      )
+    }
+    const forceRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}/git/refs/heads/${targetBranch}`, {
       method: 'PATCH',
       headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
       body: JSON.stringify({ sha: newCommitObj.sha, force: true }),
     })
+    await handle(forceRes)
   } else {
     await handle(refRes)
   }
 
-  // 7. 设置默认分支为 targetBranch
-  await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
+  // 7. 设置默认分支为 targetBranch（P0-4: 校验响应）
+  const defaultBranchRes = await fetch(`${API}/repos/${cfg.owner}/${repoName}`, {
     method: 'PATCH',
     headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ default_branch: targetBranch }),
   })
+  await handle(defaultBranchRes)
 
   await new Promise((r) => setTimeout(r, 2000))
 }

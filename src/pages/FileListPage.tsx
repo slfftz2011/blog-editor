@@ -3,6 +3,7 @@ import type { RepoConfig, FileItem } from '../types'
 import { listMdFiles, deleteFile, renameFile, readFile, isConflictError } from '../lib/github'
 import { listDrafts } from '../lib/draft'
 import { useToast } from '../lib/toast'
+import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { 
   faImage, faPen, faXmark, faGear, 
@@ -189,7 +190,7 @@ export default function FileListPage({
           />
         </div>
 
-        {loading && <p className="text-secondary text-sm">加载中…</p>}
+        {loading && <Spinner inline label="加载中…" />}
         {error && <div className="alert alert--error">{error}</div>}
         
         {!loading && !error && filteredFiles.length === 0 && (
