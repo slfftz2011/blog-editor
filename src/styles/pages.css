@@ -494,3 +494,35 @@
   color: var(--text-tertiary); margin-top: 2px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+/* ---------- 删除文章：关联图片多选 ---------- */
+.modal-card--wide { max-width: 520px; }
+.delete-img-bar {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-2);
+}
+.delete-img-list {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  max-height: 42vh; overflow-y: auto;
+  padding-right: 2px;
+}
+.delete-img-item {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  cursor: pointer;
+}
+.delete-img-item--shared { border-color: var(--danger); }
+.delete-img-item__main { flex: 1; min-width: 0; }
+.delete-img-item__title {
+  font-size: var(--text-sm); font-weight: 500; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.delete-img-item__shared {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--danger);
+  line-height: 1.5;
+}

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { RepoConfig, FileItem } from '../types'
-import { listMdFiles, deleteFile, renameFile, readFile, isConflictError } from '../lib/github'
+import { listMdFiles, listAllBlobPaths, deleteFile, renameFile, readFile, isConflictError } from '../lib/github'
+import { resolvePostImagePaths, findSharedPostImages } from '../lib/audit'
 import { listDrafts } from '../lib/draft'
 import { useToast } from '../lib/toast'
 import { Spinner } from '../components/Spinner'
+import { DeletePostDialog, PostImageCandidate } from '../components/DeletePostDialog'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { 
   faImage, faPen, faXmark, faGear, 
@@ -30,6 +32,8 @@ export default function FileListPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [actionLoading, setActionLoading] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ file: FileItem; images: PostImageCandidate[] } | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [search, setSearch] = useState('')
 
   useEffect(() => {
@@ -89,57 +93,64 @@ export default function FileListPage({
     }
   }
 
+  // P1: 分析文章的关联图片与共用情况，再打开多选确认弹窗
   async function handleDelete(f: FileItem) {
-    // 👇 第一次询问：是否删除文章
-    const step1 = window.confirm(`确定要删除《${f.name}》吗？此操作无法撤销。`)
-    if (!step1) return // 用户点了取消，直接中止
-
     setActionLoading(f.path)
     try {
-      // 1. 读取内容提取图片
-      const { content } = await readFile(config, f.path)
-      const imgRegex = /!\[.*?\]\((?![a-z]+:)([^)]+)\)/gi
-      const matches = [...content.matchAll(imgRegex)]
-      
-      const imagesToDelete = Array.from(new Set(matches.map(m => {
-        const src = m[1].trim()
-        const fileName = src.split('/').pop()
-        return fileName ? `${config.imageDir.replace(/\/+$/, '')}/${fileName}` : null
-      }).filter(Boolean)))
-
-      let needDeleteImages = false
-
-      // 👇 第二次询问：是否连带删除图片
-      if (imagesToDelete.length > 0) {
-        needDeleteImages = window.confirm(
-          `检测到该文章引用了 ${imagesToDelete.length} 张本地图片。\n\n点击「确定」将一并删除这些图片。\n点击「取消」则保留图片（适合图片被多篇文章共用的情况）。`
-        )
+      const [{ content }, allPaths] = await Promise.all([
+        readFile(config, f.path),
+        listAllBlobPaths(config),
+      ])
+      const imagePaths = resolvePostImagePaths(content, config, f.path, new Set(allPaths))
+      const shared = imagePaths.length > 0
+        ? await findSharedPostImages(config, f.path, imagePaths)
+        : new Map<string, string[]>()
+      const images: PostImageCandidate[] = imagePaths.map(p => ({
+        path: p,
+        name: p.split('/').pop() || p,
+        sharedBy: shared.get(p) || [],
+      }))
+      setDeleteTarget({ file: f, images })
+    } catch (e: any) {
+      if (isConflictError(e)) {
+        toast.show('读取文章失败：远端文件已变更，请刷新列表后重试', 'error')
+      } else {
+        toast.show(`无法分析关联图片：${e.message}`, 'error')
       }
+    } finally {
+      setActionLoading(null)
+    }
+  }
 
-      toast.show('正在删除文章...', 'info')
-      
-      // 2. 删除文章
-      await deleteFile(config, f.path, `delete post: ${f.path}`)
-      
-      // 3. 按需删除图片
-      if (needDeleteImages) {
-        toast.show('正在清理关联图片...', 'info')
-        for (const imgPath of imagesToDelete) {
-          try {
-            await deleteFile(config, imgPath!, `delete image: ${imgPath}`)
-          } catch (err) {
-            console.warn(`清理图片失败，可能不存在: ${imgPath}`, err)
+  async function confirmDelete(selectedPaths: string[]) {
+    const target = deleteTarget
+    if (!target) return
+    setDeleting(true)
+    let deletedImages = 0
+    let failedImages = 0
+    try {
+      await deleteFile(config, target.file.path, `delete post: ${target.file.path}`)
+      for (const imgPath of selectedPaths) {
+        try {
+          await deleteFile(config, imgPath, `delete image: ${imgPath}`)
+          deletedImages++
+        } catch (err: any) {
+          failedImages++
+          if (isConflictError(err)) {
+            toast.show('清理图片时远端已变更，已中止后续清理，请重新体检', 'error')
+            break
           }
+          console.warn(`清理图片失败，可能不存在: ${imgPath}`, err)
         }
       }
-
-      setFiles(prev => prev.filter(item => item.path !== f.path))
-      
-      if (needDeleteImages) {
-        toast.show('文章及图片已删除', 'success')
-      } else {
-        toast.show('文章已删除（保留图片）', 'success')
-      }
+      setFiles(prev => prev.filter(item => item.path !== target.file.path))
+      setDeleteTarget(null)
+      toast.show(
+        deletedImages > 0
+          ? `文章已删除，并清理 ${deletedImages} 张图片${failedImages ? `（${failedImages} 张失败）` : ''}`
+          : '文章已删除（保留图片）',
+        failedImages ? 'error' : 'success',
+      )
     } catch (e: any) {
       if (isConflictError(e)) {
         toast.show('删除失败：远端文件已变更，请刷新列表后重试', 'error')
@@ -147,7 +158,7 @@ export default function FileListPage({
         toast.show(`删除失败：${e.message}`, 'error')
       }
     } finally {
-      setActionLoading(null)
+      setDeleting(false)
     }
   }
 
@@ -229,6 +240,15 @@ export default function FileListPage({
           </ul>
         )}
       </div>
+
+      <DeletePostDialog
+        open={!!deleteTarget}
+        postName={deleteTarget?.file.name || ''}
+        images={deleteTarget?.images || []}
+        loading={deleting}
+        onConfirm={(paths) => void confirmDelete(paths)}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   )
 }

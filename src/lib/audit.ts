@@ -186,3 +186,69 @@ export async function runResourceAudit(
     referencedPaths: Array.from(referenced),
   }
 }
+
+/**
+ * 解析单篇文章实际引用的仓库图片路径（按完整相对路径精确匹配，避免同名误判）。
+ * allPaths 为仓库全部 blob 路径集合，用于确认候选路径真实存在。
+ */
+export function resolvePostImagePaths(
+  content: string,
+  config: RepoConfig,
+  postPath: string,
+  allPaths: Set<string>,
+): string[] {
+  const paths: string[] = []
+  for (const ref of parseMarkdownImages(content)) {
+    if (isExternalUrl(ref.url)) continue
+    const { candidates } = resolveImageCandidates(ref.url, config, postPath)
+    const hit = candidates.find(p => allPaths.has(p))
+    if (hit && !paths.includes(hit)) paths.push(hit)
+  }
+  return paths
+}
+
+/**
+ * 检查给定图片是否被其他文章引用（受控并发读取，返回 imagePath -> 引用它的文章路径列表）。
+ * 用于删除文章时识别共用图片，避免误删其他文章的配图。
+ */
+export async function findSharedPostImages(
+  config: RepoConfig,
+  excludePostPath: string,
+  imagePaths: string[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<Map<string, string[]>> {
+  const shared = new Map<string, Set<string>>()
+  if (imagePaths.length === 0) return new Map()
+  const targets = new Set(imagePaths)
+  const posts = (await listMdFiles(config)).filter(p => p.path !== excludePostPath)
+
+  const CONCURRENCY = 4
+  let cursor = 0
+  let done = 0
+  async function worker() {
+    while (cursor < posts.length) {
+      const post = posts[cursor++]
+      let content = ''
+      try {
+        content = (await readFile(config, post.path)).content
+      } catch (e) {
+        console.warn(`读取文章失败，跳过共用检测: ${post.path}`, e)
+      }
+      const hits = new Set<string>()
+      for (const ref of parseMarkdownImages(content)) {
+        if (isExternalUrl(ref.url)) continue
+        const { candidates } = resolveImageCandidates(ref.url, config, post.path)
+        const hit = candidates.find(p => targets.has(p))
+        if (hit) hits.add(hit)
+      }
+      for (const p of hits) {
+        if (!shared.has(p)) shared.set(p, new Set())
+        shared.get(p)!.add(post.path)
+      }
+      done++
+      onProgress?.(done, posts.length)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, posts.length) }, () => worker()))
+  return new Map(Array.from(shared, ([k, v]) => [k, Array.from(v)]))
+}
