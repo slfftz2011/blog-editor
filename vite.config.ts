@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+
+// 版本号单一真源：构建 tag 优先，本地开发回退到 package.json
+const pkgVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 export default defineConfig({
   plugins: [
@@ -49,6 +53,6 @@ export default defineConfig({
   ],
   base: './',
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.GITHUB_REF_NAME || '0.2.4'),
+    __APP_VERSION__: JSON.stringify(process.env.GITHUB_REF_NAME || pkgVersion),
   },
 })

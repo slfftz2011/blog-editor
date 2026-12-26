@@ -1,6 +1,8 @@
 import type { RepoConfig } from '../types'
 import type { ImageItem } from './github'
 import { listMdFiles, listImages, readFile, listAllBlobPaths } from './github'
+import { trimSlashes } from './imagePaths'
+import { forEachWithConcurrency } from './concurrency'
 
 /** 文章中的一处图片引用 */
 export interface ImageRef {
@@ -28,11 +30,7 @@ export interface AuditResult {
 }
 
 const IMG_EXT = /\.(jpe?g|png|gif|webp|svg|avif|bmp)$/i
-
-/** 去掉首尾斜杠 */
-function trimSlashes(s: string): string {
-  return s.replace(/^\/+|\/+$/g, '')
-}
+const CONCURRENCY = 4
 
 /** 规范化路径：折叠 . 与 ..，去除多余斜杠 */
 function normalizePath(p: string): string {
@@ -140,40 +138,33 @@ export async function runResourceAudit(
   let refCount = 0
 
   // 受控并发读取文章，避免触发 GitHub 限流
-  const CONCURRENCY = 4
-  let cursor = 0
   let done = 0
-  async function worker() {
-    while (cursor < posts.length) {
-      const post = posts[cursor++]
-      let content = ''
-      try {
-        content = (await readFile(config, post.path)).content
-      } catch (e) {
-        console.warn(`读取文章失败，跳过: ${post.path}`, e)
-      }
-      for (const ref of parseMarkdownImages(content)) {
-        if (isExternalUrl(ref.url)) continue
-        refCount++
-        const { candidates, guess } = resolveImageCandidates(ref.url, config, post.path)
-        const hit = candidates.find(p => pathSet.has(p))
-        if (hit) {
-          referenced.add(hit)
-        } else {
-          broken.push({
-            postPath: post.path,
-            postName: post.name,
-            rawUrl: ref.url,
-            line: ref.line,
-            guessPath: guess,
-          })
-        }
-      }
-      done++
-      onProgress?.(done, posts.length)
+  await forEachWithConcurrency(posts, CONCURRENCY, async post => {
+    let content = ''
+    try {
+      content = (await readFile(config, post.path)).content
+    } catch (e) {
+      console.warn(`读取文章失败，跳过: ${post.path}`, e)
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, posts.length) }, () => worker()))
+    for (const ref of parseMarkdownImages(content)) {
+      if (isExternalUrl(ref.url)) continue
+      refCount++
+      const { candidates, guess } = resolveImageCandidates(ref.url, config, post.path)
+      const hit = candidates.find(p => pathSet.has(p))
+      if (hit) {
+        referenced.add(hit)
+      } else {
+        broken.push({
+          postPath: post.path,
+          postName: post.name,
+          rawUrl: ref.url,
+          line: ref.line,
+          guessPath: guess,
+        })
+      }
+    }
+    onProgress?.(++done, posts.length)
+  })
 
   const orphanImages = images.filter(img => !referenced.has(img.path) && IMG_EXT.test(img.name))
 
@@ -222,33 +213,26 @@ export async function findSharedPostImages(
   const targets = new Set(imagePaths)
   const posts = (await listMdFiles(config)).filter(p => p.path !== excludePostPath)
 
-  const CONCURRENCY = 4
-  let cursor = 0
   let done = 0
-  async function worker() {
-    while (cursor < posts.length) {
-      const post = posts[cursor++]
-      let content = ''
-      try {
-        content = (await readFile(config, post.path)).content
-      } catch (e) {
-        console.warn(`读取文章失败，跳过共用检测: ${post.path}`, e)
-      }
-      const hits = new Set<string>()
-      for (const ref of parseMarkdownImages(content)) {
-        if (isExternalUrl(ref.url)) continue
-        const { candidates } = resolveImageCandidates(ref.url, config, post.path)
-        const hit = candidates.find(p => targets.has(p))
-        if (hit) hits.add(hit)
-      }
-      for (const p of hits) {
-        if (!shared.has(p)) shared.set(p, new Set())
-        shared.get(p)!.add(post.path)
-      }
-      done++
-      onProgress?.(done, posts.length)
+  await forEachWithConcurrency(posts, CONCURRENCY, async post => {
+    let content = ''
+    try {
+      content = (await readFile(config, post.path)).content
+    } catch (e) {
+      console.warn(`读取文章失败，跳过共用检测: ${post.path}`, e)
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, posts.length) }, () => worker()))
+    const hits = new Set<string>()
+    for (const ref of parseMarkdownImages(content)) {
+      if (isExternalUrl(ref.url)) continue
+      const { candidates } = resolveImageCandidates(ref.url, config, post.path)
+      const hit = candidates.find(p => targets.has(p))
+      if (hit) hits.add(hit)
+    }
+    for (const p of hits) {
+      if (!shared.has(p)) shared.set(p, new Set())
+      shared.get(p)!.add(post.path)
+    }
+    onProgress?.(++done, posts.length)
+  })
   return new Map(Array.from(shared, ([k, v]) => [k, Array.from(v)]))
 }

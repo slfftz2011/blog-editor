@@ -6,18 +6,18 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 const tag = process.env.GITHUB_REF_NAME ?? ''
 const versionName = tag.replace(/^v/, '') || pkg.version || '0.1.0'
 
+// 与 src/lib/version.ts 的 versionCode 保持完全一致
+const VERSION_CODE_BASE = 2_000_000_000
+const STAGE_SUFFIX = { '': 999, snapshot: 10, alpha: 100, beta: 250, rc: 500, pre: 750 }
+
 function toCode(v) {
-  const m = v.match(/^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc|pre)\.?(\d+)?)?$/i)
-  if (!m) return Math.floor(Date.now() / 1000)
-  const base = parseInt(m[1], 10) * 10000 + parseInt(m[2], 10) * 100 + parseInt(m[3], 10)
+  const m = v.replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc|pre|snapshot)[.-]?(\d+)?)?$/i)
+  if (!m) return VERSION_CODE_BASE
+  const base = (parseInt(m[1], 10) * 10000 + parseInt(m[2], 10) * 100 + parseInt(m[3], 10)) * 1000
   const stage = (m[4] || '').toLowerCase()
-  const n = parseInt(m[5] || '1', 10)
-  let suffix = 999
-  if (stage === 'pre') suffix = 750 + n
-  else if (stage === 'rc') suffix = 500 + n
-  else if (stage === 'beta') suffix = 250 + n
-  else if (stage === 'alpha') suffix = 1 + n
-  return base * 1000 + suffix
+  const n = Math.min(parseInt(m[5] || '1', 10) || 1, 89)
+  const suffix = (STAGE_SUFFIX[stage] ?? 999) + (stage ? n : 0)
+  return VERSION_CODE_BASE + base + suffix
 }
 const versionCode = toCode(versionName)
 

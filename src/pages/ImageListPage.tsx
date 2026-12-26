@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { RepoConfig } from '../types'
 import { listImages, deleteFile, ImageItem, isConflictError } from '../lib/github'
+import { imageRepoPathToUrl, proxyImageUrl } from '../lib/imagePaths'
 import { useToast } from '../lib/toast'
 import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -28,25 +29,8 @@ export default function ImageListPage({ config, onBack }: Props) {
     return () => { cancelled = true }
   }, [config])
 
-  // 安全容错的代理
-  function getProxyUrl(url: string) {
-    if (url.includes('raw.githubusercontent.com')) {
-      return url.replace('https://raw.githubusercontent.com', 'https://ghproxy.net/https://raw.githubusercontent.com')
-    }
-    return url
-  }
-
-  function getMarkdownLink(img: ImageItem) {
-    const cleanRoot = config.root.endsWith('/') ? config.root.slice(0, -1) : config.root
-    const cleanImgPrefix = config.imageUrlPrefix.startsWith('/') ? config.imageUrlPrefix.slice(1) : config.imageUrlPrefix
-    const relPath = img.path.substring(config.imageDir.replace(/\/+$/, '').length)
-    
-    const finalUrl = `${cleanRoot}/${cleanImgPrefix}${relPath}`
-    return `![image](${finalUrl})`
-  }
-
   async function handleCopy(img: ImageItem) {
-    const text = getMarkdownLink(img)
+    const text = `![image](${imageRepoPathToUrl(config, img.path)})`
     try {
       await navigator.clipboard.writeText(text)
       toast.show('已复制 Markdown 链接', 'success')
@@ -107,7 +91,7 @@ export default function ImageListPage({ config, onBack }: Props) {
                 <div key={img.path} style={{ position: 'relative', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                   <div onClick={() => handleCopy(img)} title="点击复制 Markdown 链接" style={{ height: 100, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden' }}>
                     <img 
-                      src={getProxyUrl(img.url)} 
+                      src={proxyImageUrl(img.url)}
                       alt={img.name} 
                       loading="lazy" 
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }} 

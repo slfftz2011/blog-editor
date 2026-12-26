@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { RepoConfig } from '../types'
 import { readFile, writeFile, writeFileForce, uploadBinaryFile, isConflictError } from '../lib/github'
 import { pickImage } from '../lib/camera'
+import { buildImageMarkdownUrl, trimSlashes } from '../lib/imagePaths'
 import { saveDraft, loadDraft, clearDraft } from '../lib/draft'
 import { useToast } from '../lib/toast'
 import MarkdownEditor, { EditorApi } from '../components/MarkdownEditor'
@@ -115,12 +116,6 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
     return () => clearTimeout(t)
   }, [content, path, isNew, loading])
 
-  function getMarkdownImagePath(filename: string) {
-    const cleanRoot = config.root.endsWith('/') ? config.root.slice(0, -1) : config.root
-    const cleanImgPrefix = config.imageUrlPrefix.startsWith('/') ? config.imageUrlPrefix.slice(1) : config.imageUrlPrefix
-    return `${cleanRoot}/${cleanImgPrefix}/${filename}`
-  }
-
   async function handleInsertImage(source: 'camera' | 'gallery') {
     setShowImgMenu(false) // 关闭菜单
     setError(null)
@@ -135,7 +130,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       const id = `img_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       setPendingImages(prev => [...prev, { id, base64 }])
       
-      const imageUrl = getMarkdownImagePath(`${id}.jpg`)
+      const imageUrl = buildImageMarkdownUrl(config, `${id}.jpg`)
       const markdown = `![image](${imageUrl})`
       
       editorApi.current?.insert(markdown)
@@ -159,7 +154,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       if (pendingImages.length > 0) {
         toast.show('正在上传图片...', 'info')
         for (const img of pendingImages) {
-          const imagePath = `${config.imageDir.replace(/\/+$/, '')}/${img.id}.jpg`
+          const imagePath = `${trimSlashes(config.imageDir)}/${img.id}.jpg`
           await uploadBinaryFile(config, imagePath, img.base64, `upload image: ${img.id}.jpg`)
         }
         setPendingImages([])

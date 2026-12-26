@@ -3,6 +3,7 @@ import mermaid from 'mermaid'
 import type { RepoConfig } from '../types'
 import { createMarkdown } from '../lib/markdown'
 import { sanitizeHtml, escapeHtml } from '../lib/sanitize'
+import { imageUrlMatchPrefix, trimSlashes, rawFileBase, proxyImageUrl } from '../lib/imagePaths'
 
 // P0-2: strict 阻止 Mermaid 图表内嵌 HTML/JS 执行
 mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' })
@@ -37,21 +38,11 @@ export default function MarkdownPreview({ config, content, pendingImages = [] }:
       }
     }
 
-    // 2. 清理路径（去除首尾多余的斜杠）
-    let cleanRoot = config.root.startsWith('/') ? config.root : '/' + config.root
-    if (cleanRoot.endsWith('/')) cleanRoot = cleanRoot.slice(0, -1)
-    
-    let cleanImgPrefix = config.imageUrlPrefix.startsWith('/') ? config.imageUrlPrefix.slice(1) : config.imageUrlPrefix
-    if (cleanImgPrefix.endsWith('/')) cleanImgPrefix = cleanImgPrefix.slice(0, -1)
-    
-    // 组合出匹配前缀：例如 /blog/img/
-    const matchPrefix = `${cleanRoot}/${cleanImgPrefix}/` 
-    
-    // 处理仓库路径
-    const cleanImgDir = config.imageDir.replace(/^\/+|\/+$/g, '')
-
-    // 3. 新的 CDN 降级代理 (ghproxy 代理 raw)
-    const proxyRawBase = `https://ghproxy.net/https://raw.githubusercontent.com/${config.owner}/${config.repo}/${config.branch}/`
+    // 2. 统一路径前缀与降级代理（例如 /blog/img/）
+    const matchPrefix = imageUrlMatchPrefix(config)
+    const cleanImgPrefix = trimSlashes(config.imageUrlPrefix || '')
+    const cleanImgDir = trimSlashes(config.imageDir || '')
+    const proxyRawBase = proxyImageUrl(rawFileBase(config))
 
     const imgs = root.querySelectorAll<HTMLImageElement>('img')
     const handlers: Array<{ el: HTMLImageElement; fn: () => void }> = []

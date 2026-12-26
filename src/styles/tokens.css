@@ -26,6 +26,9 @@
     --danger: #ef4444;
     --danger-soft: rgba(239, 68, 68, 0.1);
     --success: #10b981;
+    --success-soft: rgba(16, 185, 129, 0.1);
+    --warning: #d97706;
+    --warning-soft: rgba(245, 158, 11, 0.1);
   
     /* ---------- 间距：8px 网格 ---------- */
     --space-1: 4px;
@@ -106,7 +109,10 @@
     --danger: #f87171;
     --danger-soft: rgba(248, 113, 113, 0.14);
     --success: #34d399;
-  
+    --success-soft: rgba(52, 211, 153, 0.14);
+    --warning: #fbbf24;
+    --warning-soft: rgba(245, 158, 11, 0.14);
+
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
@@ -132,6 +138,13 @@
       --accent-contrast: #0f172a;
       --danger: #f87171;
       --danger-soft: rgba(248, 113, 113, 0.14);
+      --success: #34d399;
+      --success-soft: rgba(52, 211, 153, 0.14);
+      --warning: #fbbf24;
+      --warning-soft: rgba(245, 158, 11, 0.14);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
+      --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
       color-scheme: dark;
     }
   }
@@ -511,6 +524,18 @@
     font-size: var(--text-sm);
   }
 
+  /* 通用卡片容器 */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    padding: var(--space-5);
+  }
+  @media (max-width: 640px) {
+    .card { padding: var(--space-4); }
+  }
+
   /* ============================================================
    设置页 / 表单字段 / 提示条
    ============================================================ */
@@ -566,15 +591,16 @@
   
   .alert {
     padding: var(--space-3) var(--space-4);
+    border: 1px solid transparent;
     border-radius: var(--radius);
     font-size: var(--text-sm);
-    line-height: 1.5;
+    line-height: 1.6;
     word-break: break-word;
     margin-bottom: var(--space-4);
   }
   
   .alert--success {
-    background: rgba(16, 185, 129, 0.1);
+    background: var(--success-soft);
     color: #047857;
   }
   
@@ -583,11 +609,10 @@
     color: #b91c1c;
   }
   
-  [data-theme="dark"] .alert--success {
-    background: rgba(52, 211, 153, 0.14);
-    color: var(--success);
-  }
+  [data-theme="dark"] .alert--success { color: var(--success); }
+  [data-theme="dark"] .alert--error { color: var(--danger); }
   
-  [data-theme="dark"] .alert--error {
-    color: var(--danger);
+  @media (prefers-color-scheme: dark) {
+    [data-theme="system"] .alert--success { color: var(--success); }
+    [data-theme="system"] .alert--error { color: var(--danger); }
   }
