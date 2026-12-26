@@ -7,7 +7,7 @@ import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { 
   faImage, faPen, faXmark, faGear, 
-  faCircleInfo, faCircleQuestion, faPlus, faTrashCan
+  faCircleInfo, faCircleQuestion, faPlus, faTrashCan, faHeartPulse
 } from '@fortawesome/free-solid-svg-icons'
 
 interface Props {
@@ -15,13 +15,14 @@ interface Props {
   onOpenSettings: () => void
   onOpenDrafts: () => void
   onOpenImages: () => void
+  onOpenAudit: () => void
   onOpenHelp: () => void
   onOpenAbout: () => void
   onOpenFile: (path: string, isNew?: boolean) => void
 }
 
 export default function FileListPage({
-  config, onOpenSettings, onOpenDrafts, onOpenImages, onOpenHelp, onOpenAbout, onOpenFile,
+  config, onOpenSettings, onOpenDrafts, onOpenImages, onOpenAudit, onOpenHelp, onOpenAbout, onOpenFile,
 }: Props) {
   const toast = useToast()
   const [files, setFiles] = useState<FileItem[]>([])
@@ -167,6 +168,9 @@ export default function FileListPage({
             </button>
             <button className="btn btn--outline" onClick={onOpenImages}>
               <FontAwesomeIcon icon={faImage} style={{ marginRight: 6 }} /> 资源库
+            </button>
+            <button className="btn btn--outline" onClick={onOpenAudit} title="检测失效图片与未引用资源">
+              <FontAwesomeIcon icon={faHeartPulse} style={{ marginRight: 6 }} /> 体检
             </button>
             <button className="btn btn--ghost" onClick={onOpenSettings}>
               <FontAwesomeIcon icon={faGear} style={{ marginRight: 6 }} /> 设置

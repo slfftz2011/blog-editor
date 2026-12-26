@@ -11,6 +11,7 @@ import HelpPage from './pages/HelpPage'
 import AboutPage from './pages/AboutPage'
 import ImageListPage from './pages/ImageListPage'
 import CreateRepoPage from './pages/CreateRepoPage'
+import AuditPage from './pages/AuditPage'
 import { Spinner } from './components/Spinner'
 
 type BackTo = 'files' | 'drafts'
@@ -23,6 +24,7 @@ type Page =
   | { name: 'help'; from: 'files' | 'settings' }
   | { name: 'about' }
   | { name: 'create-repo' }
+  | { name: 'audit' }
   | { name: 'editor'; path: string; isNew: boolean; backTo: BackTo }
 
 // =============== 状态与 URL Hash 互转 ===============
@@ -34,6 +36,7 @@ function getHashFromPage(page: Page): string {
     case 'images': return '#/images'
     case 'about': return '#/about'
     case 'create-repo': return '#/create-repo'
+    case 'audit': return '#/audit'
     case 'help': return `#/help?from=${page.from}`
     case 'editor': return `#/editor?path=${encodeURIComponent(page.path)}&isNew=${page.isNew}&backTo=${page.backTo}`
     default: return '#/files'
@@ -55,6 +58,7 @@ function getPageFromHash(hash: string, hasConfig: boolean): Page {
     case '#/images': return { name: 'images' }
     case '#/about': return { name: 'about' }
     case '#/create-repo': return { name: 'create-repo' }
+    case '#/audit': return { name: 'audit' }
     case '#/help': return { name: 'help', from: (params.get('from') as any) || 'files' }
     case '#/editor':
       return {
@@ -220,6 +224,13 @@ export default function App() {
       {page.name === 'images' && (
         <ImageListPage config={config} onBack={() => window.history.back()} />
       )}
+      {page.name === 'audit' && (
+        <AuditPage
+          config={config}
+          onBack={() => window.history.back()}
+          onOpenPost={path => openEditor(path, false, 'files')}
+        />
+      )}
       {page.name === 'about' && (
         <AboutPage onBack={() => window.history.back()} />
       )}
@@ -230,6 +241,7 @@ export default function App() {
           onOpenSettings={() => navigate({ name: 'settings' })}
           onOpenDrafts={() => navigate({ name: 'drafts' })}
           onOpenImages={() => navigate({ name: 'images' })}
+          onOpenAudit={() => navigate({ name: 'audit' })}
           onOpenHelp={() => navigate({ name: 'help', from: 'files' })}
           onOpenAbout={() => navigate({ name: 'about' })}
           onOpenFile={(path, isNew = false) => openEditor(path, isNew, 'files')}

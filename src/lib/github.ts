@@ -263,6 +263,17 @@ export async function listMdFiles(cfg: RepoConfig): Promise<FileItem[]> {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** 获取分支下全部 blob 路径（供资源体检做引用存在性比对） */
+export async function listAllBlobPaths(cfg: RepoConfig): Promise<string[]> {
+  const url = `${API}/repos/${cfg.owner}/${cfg.repo}/git/trees/${cfg.branch}?recursive=1`
+  const res = await fetch(url, { headers: headers(cfg.token) })
+  await handle(res)
+  const data = await res.json()
+  return (data.tree as any[])
+    .filter(e => e.type === 'blob')
+    .map(e => e.path as string)
+}
+
 export async function readFile(
   cfg: RepoConfig,
   path: string,
