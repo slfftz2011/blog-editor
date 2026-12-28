@@ -3,8 +3,12 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// 版本号单一真源：构建 tag 优先，本地开发回退到 package.json
+// 版本号单一真源：package.json；tag 构建时必须与之一致，防止发版版本漂移
 const pkgVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+const tagVersion = (process.env.GITHUB_REF_NAME || '').replace(/^(android-)?v/, '')
+if (/^\d+\.\d+\.\d+/.test(tagVersion) && tagVersion !== pkgVersion) {
+  throw new Error(`版本不一致：tag=${tagVersion}，package.json=${pkgVersion}，请先同步 package.json 后再发布`)
+}
 
 export default defineConfig({
   plugins: [
@@ -53,6 +57,6 @@ export default defineConfig({
   ],
   base: './',
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.GITHUB_REF_NAME || pkgVersion),
+    __APP_VERSION__: JSON.stringify(/^\d+\.\d+\.\d+/.test(tagVersion) ? tagVersion : pkgVersion),
   },
 })
