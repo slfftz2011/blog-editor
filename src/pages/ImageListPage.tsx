@@ -5,7 +5,7 @@ import { imageRepoPathToUrl, proxyImageUrl } from '../lib/imagePaths'
 import { useToast } from '../lib/toast'
 import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFolder, faXmark, faArrowLeft } from '@fortawesome/free-solid-svg-icons'
+import { faFolder, faXmark, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 
 interface Props {
   config: RepoConfig
@@ -18,6 +18,17 @@ export default function ImageListPage({ config, onBack }: Props) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [failed, setFailed] = useState<Set<string>>(new Set())
+
+  function markFailed(path: string, isFailed: boolean) {
+    setFailed(prev => {
+      if (prev.has(path) === isFailed) return prev
+      const next = new Set(prev)
+      if (isFailed) next.add(path)
+      else next.delete(path)
+      return next
+    })
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -89,13 +100,21 @@ export default function ImageListPage({ config, onBack }: Props) {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: 'var(--space-3)' }}>
               {imgs.map(img => (
                 <div key={img.path} style={{ position: 'relative', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                  <div onClick={() => handleCopy(img)} title="点击复制 Markdown 链接" style={{ height: 100, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden' }}>
-                    <img 
-                      src={proxyImageUrl(img.url)}
-                      alt={img.name} 
-                      loading="lazy" 
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                  <div onClick={() => handleCopy(img)} title="点击复制 Markdown 链接" style={{ height: 100, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', position: 'relative' }}>
+                    <img
+                      src={proxyImageUrl(img.url, config.imageProxy)}
+                      alt={img.name}
+                      loading="lazy"
+                      onError={() => markFailed(img.path, true)}
+                      onLoad={() => markFailed(img.path, false)}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: failed.has(img.path) ? 'none' : 'block' }}
                     />
+                    {failed.has(img.path) && (
+                      <span className="img-failed" title={img.url}>
+                        <FontAwesomeIcon icon={faTriangleExclamation} style={{ marginRight: 4 }} />
+                        加载失败
+                      </span>
+                    )}
                   </div>
                   <div style={{ padding: '4px 6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border)' }}>
                     <span style={{ fontSize: 10, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }} title={img.name}>

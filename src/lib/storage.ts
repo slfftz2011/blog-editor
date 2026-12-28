@@ -13,6 +13,7 @@ export const defaultConfig: RepoConfig = {
   imageUrlPrefix: '/img',
   pagesBaseUrl: '',
   root: '/',
+  imageProxy: '',
 }
 
 /**

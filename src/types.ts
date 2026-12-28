@@ -8,6 +8,8 @@ export interface RepoConfig {
   imageUrlPrefix: string
   pagesBaseUrl: string
   root: string
+  /** 可选自定义图片代理；留空则直连 raw.githubusercontent.com，不经过第三方 */
+  imageProxy?: string
 }
 
 export interface FileItem {

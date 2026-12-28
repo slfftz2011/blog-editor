@@ -522,3 +522,14 @@
   color: var(--danger);
   line-height: 1.5;
 }
+
+/* ---------- 资源库图片加载失败提示 ---------- */
+.img-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--danger);
+  padding: var(--space-2);
+  text-align: center;
+}

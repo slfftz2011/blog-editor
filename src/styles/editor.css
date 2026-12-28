@@ -700,3 +700,15 @@
     white-space: pre-wrap;
     word-break: break-word;
   }
+
+  /* 图片直连失败时的明确提示 */
+  .markdown-body img.img-load-error {
+    min-height: 64px;
+    padding: var(--space-4);
+    border: 1px dashed var(--danger);
+    border-radius: var(--radius);
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-size: var(--text-xs);
+    object-fit: contain;
+  }

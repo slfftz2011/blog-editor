@@ -3,6 +3,7 @@ import type Token from 'markdown-it/lib/token.mjs'
 import katex from 'katex'
 import 'katex/contrib/mhchem'
 import type { RepoConfig } from '../types'
+import { rawFileBase } from './imagePaths'
 
 function escapeHtml(s: string): string {
   return s
@@ -155,7 +156,7 @@ export function createMarkdown(cfg: RepoConfig): MarkdownIt {
   // 图片：Pages 优先 + raw fallback
   const imagePrefix = cfg.imageUrlPrefix.replace(/\/+$/, '') + '/'
   const imageDir = cfg.imageDir.replace(/\/+$/, '') + '/'
-  const rawBase = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${cfg.branch}/`
+  const rawBase = rawFileBase(cfg)
   const pagesBase = cfg.pagesBaseUrl.trim().replace(/\/+$/, '')
 
   const defaultImage =

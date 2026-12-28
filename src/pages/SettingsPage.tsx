@@ -167,6 +167,12 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
           <Field label="图片目录" value={cfg.imageDir} onChange={v => set('imageDir', v)} />
           <Field label="图片 URL 前缀" value={cfg.imageUrlPrefix} onChange={v => set('imageUrlPrefix', v)} hint="例如 /img" />
           <Field label="Root 路径" value={cfg.root} onChange={v => set('root', v)} hint="Hexo 部署路径，例如 /blog/ 或 /" />
+          <Field
+            label="图片代理（可选）"
+            value={cfg.imageProxy || ''}
+            onChange={v => set('imageProxy', v)}
+            hint="默认留空：直连 GitHub raw，不经过任何第三方代理。如需加速可填自定义代理前缀（如 https://example.com 或 https://example.com/https://raw.githubusercontent.com），也可用 {url} 占位符。图片加载失败时会明确提示。"
+          />
         </section>
 
         {result && <div className={`alert ${result.ok ? 'alert--success' : 'alert--error'}`}>{result.msg}</div>}

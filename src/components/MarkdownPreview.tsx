@@ -38,11 +38,11 @@ export default function MarkdownPreview({ config, content, pendingImages = [] }:
       }
     }
 
-    // 2. 统一路径前缀与降级代理（例如 /blog/img/）
+    // 2. 统一路径前缀与降级地址（默认直连 raw，仅当用户配置代理时才中转）
     const matchPrefix = imageUrlMatchPrefix(config)
     const cleanImgPrefix = trimSlashes(config.imageUrlPrefix || '')
     const cleanImgDir = trimSlashes(config.imageDir || '')
-    const proxyRawBase = proxyImageUrl(rawFileBase(config))
+    const fallbackBase = proxyImageUrl(rawFileBase(config), config.imageProxy)
 
     const imgs = root.querySelectorAll<HTMLImageElement>('img')
     const handlers: Array<{ el: HTMLImageElement; fn: () => void }> = []
@@ -73,26 +73,29 @@ export default function MarkdownPreview({ config, content, pendingImages = [] }:
           relPath = src.replace(regex, '')
         }
 
-        // 拼装代理 Raw 地址
-        const proxyUrl = proxyRawBase + cleanImgDir + '/' + relPath
-        
+        // 拼装降级地址（直连 raw 或用户自定义代理）
+        const fallbackUrl = fallbackBase + cleanImgDir + '/' + relPath
+
         if (origin) {
-          // 拼装 Pages 真实地址：https://xxx.github.io/blog/img/2025/...
-          const pagesUrl = `${origin}${matchPrefix}${relPath}`
-          img.setAttribute('src', pagesUrl)
-          img.setAttribute('data-cdn-src', proxyUrl) // 代理作为后备
+          // 优先 Pages 真实地址：https://xxx.github.io/blog/img/2025/...
+          img.setAttribute('src', `${origin}${matchPrefix}${relPath}`)
         } else {
-          // 没填域名，直接走代理
-          img.setAttribute('src', proxyUrl)
+          img.setAttribute('src', fallbackUrl)
         }
+        img.setAttribute('data-cdn-src', fallbackUrl)
       }
 
-      // 3. Pages 加载失败降级到 代理 CDN
-      const targetCdn = img.getAttribute('data-cdn-src')
-      if (targetCdn) {
+      // 3. Pages 失败降级到 raw；若降级地址也失败则给出明确提示
+      const fallbackSrc = img.getAttribute('data-cdn-src')
+      if (fallbackSrc) {
         const fn = () => {
-          if (img.src === targetCdn) return
-          img.src = targetCdn
+          if (img.src === fallbackSrc) {
+            img.classList.add('img-load-error')
+            img.title = `图片加载失败：${src}`
+            img.alt = `图片加载失败：${img.alt || src}`
+            return
+          }
+          img.src = fallbackSrc
         }
         img.addEventListener('error', fn)
         handlers.push({ el: img, fn })

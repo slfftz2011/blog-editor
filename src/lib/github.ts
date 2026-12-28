@@ -1,5 +1,6 @@
 import type { RepoConfig, FileItem } from '../types'
 import type { ThemeOption } from '../data/themes'
+import { rawFileBase } from './imagePaths'
 
 const API = 'https://api.github.com'
 
@@ -412,7 +413,7 @@ export async function listImages(cfg: RepoConfig): Promise<ImageItem[]> {
 
   const imageDir = cfg.imageDir.replace(/\/+$/, '') + '/'
   const imgExts = /\.(jpe?g|png|gif|webp|svg)$/i
-  const rawBase = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${cfg.branch}/`
+  const rawBase = rawFileBase(cfg)
 
   return (data.tree as any[])
     .filter(e => e.type === 'blob')
