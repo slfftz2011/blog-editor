@@ -41,16 +41,30 @@ export function normalizeImageProxy(proxy?: string): string {
   return /^https?:\/\//i.test(p) ? p : ''
 }
 
+/** 解析 raw 地址中的 owner/repo/branch/path，供模板型代理使用 */
+export function parseRawImageUrl(url: string): { owner: string; repo: string; branch: string; path: string } | null {
+  const m = url.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/)
+  return m ? { owner: m[1], repo: m[2], branch: m[3], path: m[4] } : null
+}
+
 /**
  * 按用户配置套用自定义图片代理。
  * 未配置或地址非 raw.githubusercontent.com 时原样返回（直连）。
- * 支持两种写法：完整前缀 https://proxy.example/https://raw.githubusercontent.com，
- * 或域名 https://proxy.example；也支持 {url} 占位符模板。
+ * 支持三种写法：域名/完整前缀、{url} 完整地址模板、
+ * 以及 {owner}/{repo}@{branch}/{path} 路径模板（如 jsDelivr）。
  */
 export function proxyImageUrl(url: string, proxy?: string): string {
   const p = normalizeImageProxy(proxy)
   if (!p || !url.includes(RAW_BASE)) return url
   if (p.includes('{url}')) return p.replace('{url}', url)
+  const parts = parseRawImageUrl(url)
+  if (parts && p.includes('{owner}')) {
+    return p
+      .replace('{owner}', parts.owner)
+      .replace('{repo}', parts.repo)
+      .replace('{branch}', parts.branch)
+      .replace('{path}', parts.path)
+  }
   const target = p.endsWith(RAW_BASE) ? p : `${p}/${RAW_BASE}`
   return url.replace(RAW_BASE, target)
 }
@@ -62,12 +76,12 @@ export function resolveRawImageUrl(config: RepoConfig, repoPath: string): string
 
 /**
  * 内置兜底代理（仅在直连 raw 失败后按需尝试，可在设置中关闭）。
- * 选自实测可稳定访问 raw.githubusercontent.com 的公共中转，按连通性排序。
+ * 均经真实博客图片实测：完整返回图片、无截断、无超时。
  */
 export const FALLBACK_IMAGE_PROXIES: readonly string[] = [
   'https://gh-proxy.org',
-  'https://ghproxy.net',
   'https://gh-proxy.com',
+  'https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}',
 ]
 
 /** 判断地址是否为 GitHub raw 图片链（外链 / data URI 不做代理） */

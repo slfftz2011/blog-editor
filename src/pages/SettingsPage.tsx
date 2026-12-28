@@ -207,7 +207,7 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
             label="图片代理（可选）"
             value={cfg.imageProxy || ''}
             onChange={v => set('imageProxy', v)}
-            hint="留空即优先直连 GitHub raw。可填可信代理前缀（如 https://example.com 或 https://example.com/https://raw.githubusercontent.com），也可用 {url} 占位符。仅在直连失败后启用。"
+            hint="留空即优先直连 GitHub raw。可填可信代理前缀（如 https://example.com）、{url} 完整地址模板，或 {owner}/{repo}@{branch}/{path} 路径模板。仅在直连失败后启用。"
           />
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', cursor: 'pointer', marginTop: 'var(--space-2)' }}>
