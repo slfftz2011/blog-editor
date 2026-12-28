@@ -3,7 +3,7 @@ import mermaid from 'mermaid'
 import type { RepoConfig } from '../types'
 import { createMarkdown } from '../lib/markdown'
 import { sanitizeHtml, escapeHtml } from '../lib/sanitize'
-import { imageUrlMatchPrefix, trimSlashes, rawFileBase, proxyImageUrl } from '../lib/imagePaths'
+import { imageUrlMatchPrefix, trimSlashes, rawFileBase, buildImageFallbackChain, isRawImageUrl } from '../lib/imagePaths'
 
 // P0-2: strict 阻止 Mermaid 图表内嵌 HTML/JS 执行
 mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' })
@@ -38,11 +38,10 @@ export default function MarkdownPreview({ config, content, pendingImages = [] }:
       }
     }
 
-    // 2. 统一路径前缀与降级地址（默认直连 raw，仅当用户配置代理时才中转）
+    // 2. 统一路径前缀与候选加载链（Pages → 直连 raw → 自定义代理 → 内置兜底代理）
     const matchPrefix = imageUrlMatchPrefix(config)
     const cleanImgPrefix = trimSlashes(config.imageUrlPrefix || '')
     const cleanImgDir = trimSlashes(config.imageDir || '')
-    const fallbackBase = proxyImageUrl(rawFileBase(config), config.imageProxy)
 
     const imgs = root.querySelectorAll<HTMLImageElement>('img')
     const handlers: Array<{ el: HTMLImageElement; fn: () => void }> = []
@@ -59,10 +58,11 @@ export default function MarkdownPreview({ config, content, pendingImages = [] }:
         return
       }
 
-      // 2. 远端图片处理
+      let chain: string[] = []
+
       if (!src.startsWith('http') && !src.startsWith('data:')) {
         let relPath = src
-        
+
         // 尝试截取真实的相对路径
         if (src.startsWith(matchPrefix)) {
           // 完美匹配：/blog/img/2025/... 截取为 2025/...
@@ -73,34 +73,39 @@ export default function MarkdownPreview({ config, content, pendingImages = [] }:
           relPath = src.replace(regex, '')
         }
 
-        // 拼装降级地址（直连 raw 或用户自定义代理）
-        const fallbackUrl = fallbackBase + cleanImgDir + '/' + relPath
-
+        const rawUrl = rawFileBase(config) + cleanImgDir + '/' + relPath
+        chain = buildImageFallbackChain(rawUrl, config)
         if (origin) {
           // 优先 Pages 真实地址：https://xxx.github.io/blog/img/2025/...
-          img.setAttribute('src', `${origin}${matchPrefix}${relPath}`)
-        } else {
-          img.setAttribute('src', fallbackUrl)
+          chain.unshift(`${origin}${matchPrefix}${relPath}`)
         }
-        img.setAttribute('data-cdn-src', fallbackUrl)
+      } else if (isRawImageUrl(src)) {
+        // 文章里直接写了 raw 链接时，同样享受代理兜底
+        chain = buildImageFallbackChain(src, config)
       }
 
-      // 3. Pages 失败降级到 raw；若降级地址也失败则给出明确提示
-      const fallbackSrc = img.getAttribute('data-cdn-src')
-      if (fallbackSrc) {
-        const fn = () => {
-          if (img.src === fallbackSrc) {
-            img.classList.add('img-load-error')
-            img.title = `图片加载失败：${src}`
-            img.alt = `图片加载失败：${img.alt || src}`
-            return
-          }
-          img.src = fallbackSrc
+      if (chain.length <= 1) return
+
+      img.setAttribute('src', chain[0])
+      img.setAttribute('data-cdn-src', chain[1])
+
+      // 3. 逐个尝试候选地址；全部失败后给出明确提示
+      let idx = 0
+      const fn = () => {
+        idx++
+        if (idx < chain.length) {
+          const next = chain[idx]
+          img.setAttribute('src', next)
+          if (idx === 1) img.setAttribute('data-cdn-src', next)
+        } else {
+          img.classList.add('img-load-error')
+          img.title = `图片加载失败：${src}`
+          img.alt = `图片加载失败：${img.alt || src}`
         }
-        img.addEventListener('error', fn)
-        handlers.push({ el: img, fn })
-        if (img.complete && img.naturalWidth === 0) fn()
       }
+      img.addEventListener('error', fn)
+      handlers.push({ el: img, fn })
+      if (img.complete && img.naturalWidth === 0) fn()
     })
 
     return () => handlers.forEach(({ el, fn }) => el.removeEventListener('error', fn))

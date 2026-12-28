@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RepoConfig } from '../types'
 import { listImages, deleteFile, ImageItem, isConflictError } from '../lib/github'
-import { imageRepoPathToUrl, proxyImageUrl } from '../lib/imagePaths'
+import { imageRepoPathToUrl, buildImageFallbackChain } from '../lib/imagePaths'
 import { useToast } from '../lib/toast'
 import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -19,6 +19,15 @@ export default function ImageListPage({ config, onBack }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [failed, setFailed] = useState<Set<string>>(new Set())
+  const fallbackIndex = useRef<Record<string, number>>({})
+
+  function handleThumbError(img: ImageItem, el: HTMLImageElement) {
+    const chain = buildImageFallbackChain(img.url, config)
+    const idx = (fallbackIndex.current[img.path] ?? 0) + 1
+    fallbackIndex.current[img.path] = idx
+    if (idx < chain.length) el.src = chain[idx]
+    else markFailed(img.path, true)
+  }
 
   function markFailed(path: string, isFailed: boolean) {
     setFailed(prev => {
@@ -102,10 +111,10 @@ export default function ImageListPage({ config, onBack }: Props) {
                 <div key={img.path} style={{ position: 'relative', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                   <div onClick={() => handleCopy(img)} title="点击复制 Markdown 链接" style={{ height: 100, background: 'var(--surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', position: 'relative' }}>
                     <img
-                      src={proxyImageUrl(img.url, config.imageProxy)}
+                      src={buildImageFallbackChain(img.url, config)[0]}
                       alt={img.name}
                       loading="lazy"
-                      onError={() => markFailed(img.path, true)}
+                      onError={e => handleThumbError(img, e.currentTarget)}
                       onLoad={() => markFailed(img.path, false)}
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: failed.has(img.path) ? 'none' : 'block' }}
                     />

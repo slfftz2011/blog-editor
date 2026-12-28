@@ -14,6 +14,7 @@ export const defaultConfig: RepoConfig = {
   pagesBaseUrl: '',
   root: '/',
   imageProxy: '',
+  imageProxyFallback: true,
 }
 
 /**

@@ -59,3 +59,56 @@ export function proxyImageUrl(url: string, proxy?: string): string {
 export function resolveRawImageUrl(config: RepoConfig, repoPath: string): string {
   return proxyImageUrl(rawFileBase(config) + repoPath.replace(/^\/+/, ''), config.imageProxy)
 }
+
+/**
+ * 内置兜底代理（仅在直连 raw 失败后按需尝试，可在设置中关闭）。
+ * 选自实测可稳定访问 raw.githubusercontent.com 的公共中转，按连通性排序。
+ */
+export const FALLBACK_IMAGE_PROXIES: readonly string[] = [
+  'https://gh-proxy.org',
+  'https://ghproxy.net',
+  'https://gh-proxy.com',
+]
+
+/** 判断地址是否为 GitHub raw 图片链（外链 / data URI 不做代理） */
+export function isRawImageUrl(url: string): boolean {
+  return url.startsWith(`${RAW_BASE}/`)
+}
+
+/**
+ * 生成图片加载候选链：直连 raw → 自定义代理（若有）→ 内置兜底代理（若启用）。
+ * 仅在需要加载图片时按序尝试，绝不改写文章中的 Markdown 链接。
+ */
+export function buildImageFallbackChain(
+  url: string,
+  config?: Pick<RepoConfig, 'imageProxy' | 'imageProxyFallback'>,
+): string[] {
+  if (!isRawImageUrl(url)) return [url]
+  const chain: string[] = [url]
+  const custom = normalizeImageProxy(config?.imageProxy)
+  if (custom) chain.push(proxyImageUrl(url, custom))
+  if (config?.imageProxyFallback !== false) {
+    for (const proxy of FALLBACK_IMAGE_PROXIES) chain.push(proxyImageUrl(url, proxy))
+  }
+  return Array.from(new Set(chain))
+}
+
+/** 用 img 元素实测某个候选图片地址在当前网络下能否真正加载成功 */
+export function probeImageUrl(url: string, timeoutMs = 6000): Promise<boolean> {
+  return new Promise(resolve => {
+    const img = new Image()
+    let settled = false
+    const done = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      img.onload = img.onerror = null
+      img.src = ''
+      resolve(ok)
+    }
+    const timer = setTimeout(() => done(false), timeoutMs)
+    img.onload = () => done(img.naturalWidth > 0)
+    img.onerror = () => done(false)
+    img.src = url
+  })
+}

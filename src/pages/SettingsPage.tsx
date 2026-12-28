@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { RepoConfig } from '../types'
 import { saveConfig, defaultConfig } from '../lib/storage'
-import { testConnection, fetchHexoConfig } from '../lib/github'
+import { testConnection, fetchHexoConfig, listImages } from '../lib/github'
+import { buildImageFallbackChain, probeImageUrl, FALLBACK_IMAGE_PROXIES } from '../lib/imagePaths'
 import { useTheme } from '../lib/theme'
 import { Spinner } from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -22,6 +23,8 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
   const [testing, setTesting] = useState(false)
   const [fetchingConfig, setFetchingConfig] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null)
+  const [probing, setProbing] = useState(false)
+  const [probeResult, setProbeResult] = useState<Array<{ name: string; ok: boolean; ms: number }> | null>(null)
   const [theme, setTheme] = useTheme()
 
   const set = <K extends keyof RepoConfig>(k: K, v: RepoConfig[K]) =>
@@ -36,6 +39,39 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
       setResult({ ok: false, msg: e.message })
     } finally {
       setTesting(false)
+    }
+  }
+
+  /** 用仓库中真实的一张图片实测各条 raw / 代理链路在当前网络下是否可用 */
+  async function handleProbe() {
+    setProbing(true)
+    setProbeResult(null)
+    try {
+      if (!cfg.owner || !cfg.repo || !cfg.branch) {
+        setResult({ ok: false, msg: '请先填写仓库所有者、名称和分支' })
+        return
+      }
+      const images = await listImages(cfg)
+      if (images.length === 0) {
+        setResult({ ok: false, msg: `图片目录「${cfg.imageDir}」下暂无图片，无法实测链路` })
+        return
+      }
+      const chain = buildImageFallbackChain(images[0].url, cfg)
+      const labels = [
+        '直连 GitHub raw',
+        ...(cfg.imageProxy ? ['自定义代理'] : []),
+        ...(cfg.imageProxyFallback !== false ? FALLBACK_IMAGE_PROXIES.map((p, i) => `内置兜底 ${i + 1}（${new URL(p).host}）`) : []),
+      ]
+      setResult(null)
+      setProbeResult(await Promise.all(chain.map(async (url, i) => {
+        const start = Date.now()
+        const ok = await probeImageUrl(url)
+        return { name: labels[i] || `候选 ${i + 1}`, ok, ms: Date.now() - start }
+      })))
+    } catch (e: any) {
+      setResult({ ok: false, msg: `链路检测失败：${e.message}` })
+    } finally {
+      setProbing(false)
     }
   }
 
@@ -171,8 +207,40 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
             label="图片代理（可选）"
             value={cfg.imageProxy || ''}
             onChange={v => set('imageProxy', v)}
-            hint="默认留空：直连 GitHub raw，不经过任何第三方代理。如需加速可填自定义代理前缀（如 https://example.com 或 https://example.com/https://raw.githubusercontent.com），也可用 {url} 占位符。图片加载失败时会明确提示。"
+            hint="留空即优先直连 GitHub raw。可填可信代理前缀（如 https://example.com 或 https://example.com/https://raw.githubusercontent.com），也可用 {url} 占位符。仅在直连失败后启用。"
           />
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', cursor: 'pointer', marginTop: 'var(--space-2)' }}>
+            <input
+              type="checkbox"
+              checked={cfg.imageProxyFallback !== false}
+              onChange={e => set('imageProxyFallback', e.target.checked)}
+            />
+            直连失败时自动尝试内置代理兜底
+          </label>
+          <p className="field__hint" style={{ marginTop: 4 }}>
+            开启后，仅当 raw 直连失败才会按顺序尝试内置代理；关闭则完全直连、不请求任何第三方中转。
+          </p>
+
+          <button
+            type="button"
+            className="btn btn--outline"
+            onClick={handleProbe}
+            disabled={probing}
+            style={{ width: '100%', marginTop: 'var(--space-3)' }}
+          >
+            {probing ? <Spinner size="sm" inline label="正在检测链路…" /> : '检测图片链路可用性'}
+          </button>
+          {probeResult && (
+            <div style={{ marginTop: 'var(--space-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {probeResult.map(r => (
+                <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', color: r.ok ? 'var(--success)' : 'var(--danger)' }}>
+                  <span>{r.ok ? '✓' : '✕'} {r.name}</span>
+                  <span>{r.ok ? `${r.ms}ms` : '不可用 / 超时'}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {result && <div className={`alert ${result.ok ? 'alert--success' : 'alert--error'}`}>{result.msg}</div>}
