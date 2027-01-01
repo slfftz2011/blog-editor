@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { RepoConfig } from '../types'
-import { saveConfig, defaultConfig } from '../lib/storage'
+import { defaultConfig, repoId } from '../lib/storage'
 import { testConnection, fetchHexoConfig, listImages } from '../lib/github'
 import { buildImageFallbackChain, probeImageUrl, FALLBACK_IMAGE_PROXIES } from '../lib/imagePaths'
 import { useTheme } from '../lib/theme'
@@ -10,7 +10,11 @@ import { faBookOpen, faBolt, faWandMagicSparkles, faRightFromBracket } from '@fo
 
 interface Props {
   initial: RepoConfig | null
+  repos?: RepoConfig[]
+  activeId?: string
   onSaved: (cfg: RepoConfig) => void
+  onSwitchRepo?: (id: string) => void
+  onRemoveRepo?: (id: string) => void
   onCancel?: () => void
   onHelp?: () => void
   onOpenCreateRepo: () => void
@@ -18,8 +22,12 @@ interface Props {
 }
 
 
-export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpenCreateRepo, onLogout }: Props) {
+export default function SettingsPage({
+  initial, repos = [], activeId = '', onSaved, onSwitchRepo, onRemoveRepo,
+  onCancel, onHelp, onOpenCreateRepo, onLogout,
+}: Props) {
   const [cfg, setCfg] = useState<RepoConfig>(initial ?? defaultConfig)
+  const [addingNew, setAddingNew] = useState(false)
   const [testing, setTesting] = useState(false)
   const [fetchingConfig, setFetchingConfig] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null)
@@ -99,7 +107,7 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
       return
     }
     try {
-      await saveConfig(cfg)
+      setAddingNew(false)
       onSaved(cfg)
     } catch (e: any) {
       setResult({ ok: false, msg: `保存失败：${e.message}` })
@@ -110,7 +118,7 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
     <div className="settings-page">
       <div className="content-col">
         <header className="settings-header">
-          <h1 className="settings-title">仓库配置</h1>
+          <h1 className="settings-title">{addingNew ? '添加仓库' : '仓库配置'}</h1>
           <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
             <button className="btn btn--outline" onClick={onOpenCreateRepo}>
               <FontAwesomeIcon icon={faWandMagicSparkles} style={{ marginRight: 6 }} /> 一键建站
@@ -120,6 +128,62 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
             </button>
           </div>
         </header>
+
+        {/* 多仓库列表：切换 / 删除 / 新增 */}
+        {repos.length > 0 && (
+          <section className="settings-group" style={{ marginBottom: 'var(--space-5)' }}>
+            <div className="settings-group__label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <span>已保存的仓库（{repos.length}）</span>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => { setCfg({ ...defaultConfig }); setAddingNew(true); setResult(null); setProbeResult(null) }}
+              >
+                + 添加仓库
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+              {repos.map(r => {
+                const id = repoId(r)
+                const active = !addingNew && id === activeId
+                return (
+                  <div
+                    key={id}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap',
+                      padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-sm)',
+                      border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+                      background: active ? 'var(--accent-soft)' : 'var(--surface)',
+                    }}
+                  >
+                    <span style={{ flex: 1, fontWeight: active ? 600 : 400, fontSize: 'var(--text-sm)' }}>
+                      {r.owner}/{r.repo}
+                    </span>
+                    {active && <span className="badge badge--accent">当前</span>}
+                    {!active && onSwitchRepo && (
+                      <button type="button" className="btn btn--outline" onClick={() => onSwitchRepo(id)}>
+                        切换
+                      </button>
+                    )}
+                    {onRemoveRepo && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        style={{ color: 'var(--danger)' }}
+                        title="移除该仓库及其本机凭据（草稿保留）"
+                        onClick={() => {
+                          if (window.confirm(`确定移除 ${r.owner}/${r.repo} 及其本机凭据吗？草稿会保留。`)) onRemoveRepo(id)
+                        }}
+                      >
+                        移除
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
 
         {/* 👇 首次使用引导横幅 */}
         {!initial && (
@@ -184,7 +248,7 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
             type="password"
             value={cfg.token}
             onChange={v => set('token', v)}
-            hint="Fine-grained token，仅勾选目标仓库。日常写作只需 Contents + Workflow；一键建站另需 Administration + Pages。建议设置过期时间。"
+            hint="Fine-grained token，仅勾选目标仓库。日常写作只需 Contents + Workflow；一键建站另需 Administration + Pages。建议设置过期时间。编辑已保存仓库时留空表示沿用原 PAT。"
           />
           <Field label="博客域名" value={cfg.pagesBaseUrl} onChange={v => set('pagesBaseUrl', v)} hint="例如 https://username.github.io" />
         </section>
@@ -253,20 +317,20 @@ export default function SettingsPage({ initial, onSaved, onCancel, onHelp, onOpe
           {onCancel && <button className="btn btn--ghost" onClick={onCancel}>取消</button>}
         </div>
 
-        {/* P0-1：退出登录，清除本机加密凭据 */}
-        {initial && onLogout && (
+        {/* P0-1：退出当前仓库，清除其本机加密凭据 */}
+        {initial && !addingNew && onLogout && (
           <div style={{ marginTop: 'var(--space-6)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border)' }}>
             <button
               className="btn btn--ghost"
               style={{ color: 'var(--error, #e5484d)' }}
               onClick={() => {
-                if (window.confirm('退出登录将清除本机保存的 PAT 与仓库配置，确定继续？')) onLogout()
+                if (window.confirm('将清除当前仓库的本机 PAT 与配置（其他仓库不受影响，草稿保留），确定继续？')) onLogout()
               }}
             >
-              <FontAwesomeIcon icon={faRightFromBracket} style={{ marginRight: 6 }} /> 退出登录并清除本机凭据
+              <FontAwesomeIcon icon={faRightFromBracket} style={{ marginRight: 6 }} /> 退出当前仓库并清除其凭据
             </button>
             <p className="field__hint" style={{ marginTop: 6 }}>
-              PAT 已加密存储于本机，不会上传。退出后需重新填写才能使用。
+              PAT 已按仓库加密存储于本机，不会上传。退出后需重新填写才能使用该仓库。
             </p>
           </div>
         )}

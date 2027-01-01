@@ -7,7 +7,7 @@ import { versionCode as webVersionCode, isNewer as webIsNewer } from '../.test-d
 const TAGS = [
   'v0.3.0-snapshot-1', 'v0.3.0-alpha-1', 'v0.3.0-beta-1',
   'v0.3.0-rc-1', 'v0.3.0-rc-2', 'v0.3.0-pre-1', 'v0.3.0',
-  'v0.3.1-beta-1', 'v0.3.1-beta-2', 'v0.3.1',
+  'v0.3.1-beta-1', 'v0.3.1-beta-2', 'v0.3.1', 'v0.3.2',
 ]
 
 test('前端与 Gradle 构建脚本共用同一 versionCode 真源', () => {
@@ -35,6 +35,6 @@ test('isNewer 不误判同版与旧版', () => {
 
 test('package.json 版本号与发布目标一致', () => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-  assert.equal(pkg.version, '0.3.1')
+  assert.equal(pkg.version, '0.3.2')
   assert.ok(pkg.scripts.test)
 })

@@ -4,6 +4,7 @@ import { readFile, writeFile, writeFileForce, uploadBinaryFile, isConflictError 
 import { pickImage } from '../lib/camera'
 import { buildImageMarkdownUrl, trimSlashes } from '../lib/imagePaths'
 import { saveDraft, loadDraft, clearDraft } from '../lib/draft'
+import { repoId } from '../lib/storage'
 import { useToast } from '../lib/toast'
 import MarkdownEditor, { EditorApi } from '../components/MarkdownEditor'
 import MarkdownPreview from '../components/MarkdownPreview'
@@ -36,6 +37,7 @@ const NEW_TEMPLATE = `---\ntitle: 新文章\ndate: ${formatNow()}\ntags:\n---\n\
 
 export default function EditorPage({ config, path, isNew, onBack, onSaved }: Props) {
   const toast = useToast()
+  const repoKey = repoId(config)
   const [content, setContent] = useState(isNew ? NEW_TEMPLATE : '')
   const [sha, setSha] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(!isNew)
@@ -79,7 +81,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
 
   useEffect(() => {
     if (isNew) {
-      const draft = loadDraft(path)
+      const draft = loadDraft(path, repoKey)
       if (draft && draft.content !== NEW_TEMPLATE) {
         setDraftPrompt({ content: draft.content, savedAt: draft.savedAt })
       }
@@ -93,7 +95,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
         setContent(remote)
         setSha(sha)
         baselineRef.current = remote
-        const draft = loadDraft(path)
+        const draft = loadDraft(path, repoKey)
         if (draft && draft.content !== remote) {
           setDraftPrompt({ content: draft.content, savedAt: draft.savedAt })
         }
@@ -110,7 +112,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
     if (baselineRef.current === null) return
     if (content === baselineRef.current) return
     const t = setTimeout(() => {
-      saveDraft(path, content, isNew)
+      saveDraft(path, content, isNew, repoKey)
       setDraftSavedAt(Date.now())
     }, 800)
     return () => clearTimeout(t)
@@ -165,7 +167,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       const fresh = await readFile(config, path)
       setSha(fresh.sha)
       baselineRef.current = finalContent
-      clearDraft(path)
+      clearDraft(path, repoKey)
       setDraftSavedAt(null)
       setSavedAt(Date.now())
       toast.show('已提交到 GitHub', 'success')
@@ -173,7 +175,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
     } catch (e: any) {
       if (isConflictError(e)) {
         // P0-3: 先把本地内容强制落草稿保底，再让用户选择处理方式，绝不直接丢弃
-        saveDraft(path, content, isNew)
+        saveDraft(path, content, isNew, repoKey)
         setDraftSavedAt(Date.now())
         setConflict(true)
         toast.show('远端已变更，本地内容已暂存为草稿，请选择处理方式', 'error')
@@ -194,7 +196,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       setContent(remote)
       setSha(freshSha)
       baselineRef.current = remote
-      clearDraft(path)
+      clearDraft(path, repoKey)
       setDraftSavedAt(null)
       setConflict(false)
       setError(null)
@@ -215,7 +217,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
       const fresh = await readFile(config, path)
       setSha(fresh.sha)
       baselineRef.current = content
-      clearDraft(path)
+      clearDraft(path, repoKey)
       setDraftSavedAt(null)
       setConflict(false)
       setError(null)
@@ -232,7 +234,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
 
   // P0-3 冲突处理 3：保留本地草稿，退出编辑页稍后处理
   function handleConflictKeepDraft() {
-    saveDraft(path, content, isNew)
+    saveDraft(path, content, isNew, repoKey)
     setDraftSavedAt(Date.now())
     setConflict(false)
     toast.show('本地内容已存入草稿箱，可稍后从草稿箱恢复', 'info')
@@ -287,7 +289,7 @@ export default function EditorPage({ config, path, isNew, onBack, onSaved }: Pro
         <div className="draft-prompt">
           <span className="draft-prompt__text">发现 {formatRelative(draftPrompt.savedAt)} 的草稿</span>
           <button className="btn btn--primary" onClick={() => { setContent(draftPrompt.content); setDraftPrompt(null) }}>恢复</button>
-          <button className="btn btn--outline" onClick={() => { clearDraft(path); setDraftPrompt(null); setDraftSavedAt(null) }}>丢弃</button>
+          <button className="btn btn--outline" onClick={() => { clearDraft(path, repoKey); setDraftPrompt(null); setDraftSavedAt(null) }}>丢弃</button>
         </div>
       )}
 

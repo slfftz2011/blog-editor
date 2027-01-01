@@ -2,24 +2,25 @@ import { useEffect, useState } from 'react'
 import { listDrafts, clearDraft, DraftItem } from '../lib/draft'
 
 interface Props {
+  repoKey: string
   onBack: () => void
   onRestore: (path: string, isNew: boolean) => void
 }
 
-export default function DraftsPage({ onBack, onRestore }: Props) {
+export default function DraftsPage({ repoKey, onBack, onRestore }: Props) {
   const [drafts, setDrafts] = useState<DraftItem[]>([])
   const [confirmPath, setConfirmPath] = useState<string | null>(null)
 
   function refresh() {
-    setDrafts(listDrafts())
+    setDrafts(listDrafts(repoKey))
   }
 
   useEffect(() => {
     refresh()
-  }, [])
+  }, [repoKey])
 
   function handleDiscard(path: string) {
-    clearDraft(path)
+    clearDraft(path, repoKey)
     setConfirmPath(null)
     refresh()
   }

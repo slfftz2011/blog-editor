@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { App as CapApp } from '@capacitor/app' // 👈 引入 Capacitor 拦截
 import { Capacitor } from '@capacitor/core'
-import { loadConfig, saveConfig, clearCredentials } from './lib/storage'
+import { loadRepos, saveRepo, switchRepo, removeRepo, clearCredentials, repoId, type RepoStore } from './lib/storage'
 import type { RepoConfig } from './types'
 import SettingsPage from './pages/SettingsPage'
 import FileListPage from './pages/FileListPage'
@@ -73,21 +73,26 @@ function getPageFromHash(hash: string, hasConfig: boolean): Page {
 // ====================================================
 
 export default function App() {
-  const [config, setConfig] = useState<RepoConfig | null>(null)
+  const [store, setStore] = useState<RepoStore>({ repos: [], activeId: '' })
   const [booting, setBooting] = useState(true)
+
+  const config: RepoConfig | null =
+    store.repos.find(r => repoId(r) === store.activeId) ?? store.repos[0] ?? null
+  const hasConfig = !!config?.token
 
   // 初始化时直接从 Hash 读取（防止刷新丢失状态）
   const [page, setPage] = useState<Page>(() => getPageFromHash(window.location.hash, false))
   const [refreshKey, setRefreshKey] = useState(0)
 
-  // 0. 异步解密加载配置（token 加密存储，读取需 await）
+  // 0. 异步解密加载全部仓库配置（token 按仓库加密存储，读取需 await）
   useEffect(() => {
     let alive = true
-    loadConfig().then(c => {
+    loadRepos().then(s => {
       if (!alive) return
-      const hasCfg = !!c.token
-      setConfig(hasCfg ? c : null)
-      setPage(getPageFromHash(window.location.hash, hasCfg))
+      const active = s.repos.find(r => repoId(r) === s.activeId) ?? s.repos[0]
+      const ok = !!active?.token
+      setStore(s)
+      setPage(getPageFromHash(window.location.hash, ok))
       setBooting(false)
     })
     return () => { alive = false }
@@ -97,7 +102,7 @@ export default function App() {
   useEffect(() => {
     if (booting) return
     const handleUrlChange = () => {
-      setPage(getPageFromHash(window.location.hash, !!config))
+      setPage(getPageFromHash(window.location.hash, hasConfig))
       setRefreshKey(k => k + 1)
     }
     window.addEventListener('popstate', handleUrlChange)
@@ -172,8 +177,8 @@ export default function App() {
           initial={config}
           onBack={() => window.history.back()}
           onCreated={async newConfig => {
-            setConfig(newConfig)
-            await saveConfig(newConfig)
+            setStore(await saveRepo(newConfig))
+            setRefreshKey(k => k + 1)
             navigate({ name: 'files' }, true) // 建站完成替换历史
           }}
         />
@@ -181,22 +186,38 @@ export default function App() {
     )
   }
 
-  if (!config || page.name === 'settings') {
+  if (!hasConfig || page.name === 'settings') {
     return (
       <div className="animate-fade-in" key="settings">
         <SettingsPage
+          key={`${store.activeId}:${store.repos.length}`}
           initial={config}
+          repos={store.repos}
+          activeId={store.activeId}
           onSaved={async cfg => {
-            setConfig(cfg)
-            await saveConfig(cfg)
+            setStore(await saveRepo(cfg))
+            setRefreshKey(k => k + 1)
             navigate({ name: 'files' }, true)
           }}
-          onLogout={() => {
-            clearCredentials()
-            setConfig(null)
-            navigate({ name: 'settings' }, true)
+          onSwitchRepo={async id => {
+            if (await switchRepo(id)) {
+              setStore(await loadRepos())
+              setRefreshKey(k => k + 1)
+              navigate({ name: 'files' }, true)
+            }
           }}
-          onCancel={config ? () => window.history.back() : undefined}
+          onRemoveRepo={async id => {
+            setStore(await removeRepo(id))
+            setRefreshKey(k => k + 1)
+          }}
+          onLogout={async () => {
+            if (!config) return
+            const next = await clearCredentials(repoId(config))
+            setStore(next)
+            setRefreshKey(k => k + 1)
+            navigate({ name: next.repos.length ? 'files' : 'settings' }, true)
+          }}
+          onCancel={hasConfig ? () => window.history.back() : undefined}
           onHelp={() => navigate({ name: 'help', from: 'settings' })}
           onOpenCreateRepo={() => navigate({ name: 'create-repo' })}
         />
@@ -217,6 +238,7 @@ export default function App() {
       )}
       {page.name === 'drafts' && (
         <DraftsPage
+          repoKey={repoId(config)}
           onBack={() => window.history.back()}
           onRestore={(path, isNew) => openEditor(path, isNew, 'drafts')}
         />
@@ -245,6 +267,7 @@ export default function App() {
           onOpenHelp={() => navigate({ name: 'help', from: 'files' })}
           onOpenAbout={() => navigate({ name: 'about' })}
           onOpenFile={(path, isNew = false) => openEditor(path, isNew, 'files')}
+          repoCount={store.repos.length}
         />
       )}
     </div>

@@ -13,6 +13,12 @@
 
 const SALT_KEY = 'blog-editor-secure-salt'
 const CIPHER_KEY = 'blog-editor-secure-token'
+const SLOT_PREFIX = 'blog-editor-secure-token::'
+
+/** 仓库独立凭据键；不传 id 时使用旧版单槽位键 */
+function tokenKey(id?: string): string {
+  return id ? `${SLOT_PREFIX}${id}` : CIPHER_KEY
+}
 // 应用内固定口令：非机密，作用是让 localStorage 里单独出现的 salt 不能直接用于解密
 const APP_SECRET = 'blog-editor::local-credential::v1'
 const PBKDF2_ITERATIONS = 120_000
@@ -67,10 +73,11 @@ async function deriveKey(salt: Uint8Array): Promise<CryptoKey> {
   )
 }
 
-/** 加密 token 并写入 localStorage；空 token 直接清除密文 */
-export async function storeToken(token: string): Promise<void> {
+/** 加密 token 并写入 localStorage；空 token 直接清除对应槽位密文 */
+export async function storeToken(token: string, id?: string): Promise<void> {
+  const k = tokenKey(id)
   if (!token || !token.trim()) {
-    localStorage.removeItem(CIPHER_KEY)
+    localStorage.removeItem(k)
     return
   }
   const subtle = getCrypto()
@@ -86,12 +93,12 @@ export async function storeToken(token: string): Promise<void> {
   const payload = new Uint8Array(iv.length + cipher.byteLength)
   payload.set(iv, 0)
   payload.set(new Uint8Array(cipher), iv.length)
-  localStorage.setItem(CIPHER_KEY, bytesToB64(payload))
+  localStorage.setItem(k, bytesToB64(payload))
 }
 
 /** 读取并解密 token；无密文或解密失败返回空串 */
-export async function loadToken(): Promise<string> {
-  const cipherB64 = localStorage.getItem(CIPHER_KEY)
+export async function loadToken(id?: string): Promise<string> {
+  const cipherB64 = localStorage.getItem(tokenKey(id))
   if (!cipherB64) return ''
   try {
     const subtle = getCrypto()
@@ -112,13 +119,27 @@ export async function loadToken(): Promise<string> {
   }
 }
 
-/** 彻底清除本地凭据（token 密文 + salt） */
-export function clearStoredToken(): void {
-  localStorage.removeItem(CIPHER_KEY)
-  localStorage.removeItem(SALT_KEY)
+/** 删除单个仓库的加密凭据 */
+export function removeStoredToken(id: string): void {
+  localStorage.removeItem(tokenKey(id))
 }
 
-/** 是否存在已存储的凭据 */
-export function hasStoredToken(): boolean {
-  return !!localStorage.getItem(CIPHER_KEY)
+/** 彻底清除全部本地凭据（所有仓库密文 + salt） */
+export function clearStoredToken(): void {
+  const toRemove: string[] = []
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)
+    if (k === CIPHER_KEY || k === SALT_KEY || k?.startsWith(SLOT_PREFIX)) toRemove.push(k)
+  }
+  toRemove.forEach(k => localStorage.removeItem(k))
+}
+
+/** 是否存在已存储的凭据（不限定仓库时检查任意槽位） */
+export function hasStoredToken(id?: string): boolean {
+  if (id !== undefined) return !!localStorage.getItem(tokenKey(id))
+  if (localStorage.getItem(CIPHER_KEY)) return true
+  for (let i = 0; i < localStorage.length; i++) {
+    if (localStorage.key(i)?.startsWith(SLOT_PREFIX)) return true
+  }
+  return false
 }

@@ -3,6 +3,7 @@ import type { RepoConfig, FileItem } from '../types'
 import { listMdFiles, listAllBlobPaths, deleteFile, renameFile, readFile, isConflictError } from '../lib/github'
 import { resolvePostImagePaths, findSharedPostImages } from '../lib/audit'
 import { listDrafts } from '../lib/draft'
+import { repoId } from '../lib/storage'
 import { useToast } from '../lib/toast'
 import { Spinner } from '../components/Spinner'
 import { DeletePostDialog, PostImageCandidate } from '../components/DeletePostDialog'
@@ -21,10 +22,11 @@ interface Props {
   onOpenHelp: () => void
   onOpenAbout: () => void
   onOpenFile: (path: string, isNew?: boolean) => void
+  repoCount?: number
 }
 
 export default function FileListPage({
-  config, onOpenSettings, onOpenDrafts, onOpenImages, onOpenAudit, onOpenHelp, onOpenAbout, onOpenFile,
+  config, onOpenSettings, onOpenDrafts, onOpenImages, onOpenAudit, onOpenHelp, onOpenAbout, onOpenFile, repoCount = 1,
 }: Props) {
   const toast = useToast()
   const [files, setFiles] = useState<FileItem[]>([])
@@ -37,8 +39,8 @@ export default function FileListPage({
   const [search, setSearch] = useState('')
 
   useEffect(() => {
-    setDraftCount(listDrafts().length)
-  }, [])
+    setDraftCount(listDrafts(repoId(config)).length)
+  }, [config])
 
   useEffect(() => {
     let cancelled = false
@@ -171,6 +173,11 @@ export default function FileListPage({
             <p className="page-subtitle">{config.owner}/{config.repo} @ {config.branch}</p>
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+            {repoCount > 1 && (
+              <button className="btn btn--outline" onClick={onOpenSettings} title="切换或管理已保存的仓库">
+                <FontAwesomeIcon icon={faGear} style={{ marginRight: 4 }} /> 切换仓库
+              </button>
+            )}
             <button className="btn btn--primary" onClick={handleNew}>
               <FontAwesomeIcon icon={faPlus} style={{ marginRight: 6 }} /> 新建
             </button>
