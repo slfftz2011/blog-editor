@@ -34,6 +34,10 @@ npm test         # 核心库单元测试（版本码、图片路径、资源体�
 npm run build    # tsc -b && vite build
 ```
 
+## 缓存策略
+
+PWA 预缓存应用静态资源；GitHub API 仅缓存 GET 请求且有效期 5 分钟（弱网 5 秒后回退缓存），避免文章列表或 SHA 读到过期数据；Actions 构建记录不缓存以保证实时性。
+
 ## Android 构建
 
 `.github/workflows/build-apk.yml` 在推送 `v*` tag 时自动构建签名 APK 并上传到对应 Release。构建前会执行 `scripts/patch-android-signing.mjs` 注入版本号与 versionCode。
