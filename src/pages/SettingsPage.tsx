@@ -5,6 +5,7 @@ import { testConnection, fetchHexoConfig, listImages } from '../lib/github'
 import { buildImageFallbackChain, probeImageUrl, FALLBACK_IMAGE_PROXIES } from '../lib/imagePaths'
 import { useTheme } from '../lib/theme'
 import { Spinner } from '../components/Spinner'
+import ActionRunsPanel from '../components/ActionRunsPanel'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBookOpen, faBolt, faWandMagicSparkles, faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 
@@ -119,7 +120,7 @@ export default function SettingsPage({
       <div className="content-col">
         <header className="settings-header">
           <h1 className="settings-title">{addingNew ? '添加仓库' : '仓库配置'}</h1>
-          <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+          <div className="row">
             <button className="btn btn--outline" onClick={onOpenCreateRepo}>
               <FontAwesomeIcon icon={faWandMagicSparkles} style={{ marginRight: 6 }} /> 一键建站
             </button>
@@ -132,7 +133,7 @@ export default function SettingsPage({
         {/* 多仓库列表：切换 / 删除 / 新增 */}
         {repos.length > 0 && (
           <section className="settings-group" style={{ marginBottom: 'var(--space-5)' }}>
-            <div className="settings-group__label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <div className="settings-group__label row row--between">
               <span>已保存的仓库（{repos.length}）</span>
               <button
                 type="button"
@@ -142,21 +143,13 @@ export default function SettingsPage({
                 + 添加仓库
               </button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+            <div className="stack">
               {repos.map(r => {
                 const id = repoId(r)
                 const active = !addingNew && id === activeId
                 return (
-                  <div
-                    key={id}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap',
-                      padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-sm)',
-                      border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
-                      background: active ? 'var(--accent-soft)' : 'var(--surface)',
-                    }}
-                  >
-                    <span style={{ flex: 1, fontWeight: active ? 600 : 400, fontSize: 'var(--text-sm)' }}>
+                  <div key={id} className={`row repo-slot${active ? ' repo-slot--active' : ''}`}>
+                    <span className="row__grow repo-slot__name">
                       {r.owner}/{r.repo}
                     </span>
                     {active && <span className="badge badge--accent">当前</span>}
@@ -187,7 +180,7 @@ export default function SettingsPage({
 
         {/* 👇 首次使用引导横幅 */}
         {!initial && (
-          <div className="alert alert--info" style={{ marginBottom: 'var(--space-5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)', background: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent)' }}>
+          <div className="alert alert--info onboarding-banner">
             <div>
               <b style={{ fontSize: 'var(--text-base)' }}>还没有博客仓库？</b>
               <div className="text-sm" style={{ marginTop: 4, opacity: 0.9 }}>
@@ -274,7 +267,7 @@ export default function SettingsPage({
             hint="留空即优先直连 GitHub raw。可填可信代理前缀（如 https://example.com）、{url} 完整地址模板，或 {owner}/{repo}@{branch}/{path} 路径模板。仅在直连失败后启用。"
           />
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', cursor: 'pointer', marginTop: 'var(--space-2)' }}>
+          <label className="row checkbox-row">
             <input
               type="checkbox"
               checked={cfg.imageProxyFallback !== false}
@@ -296,9 +289,9 @@ export default function SettingsPage({
             {probing ? <Spinner size="sm" inline label="正在检测链路…" /> : '检测图片链路可用性'}
           </button>
           {probeResult && (
-            <div style={{ marginTop: 'var(--space-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div className="probe-list">
               {probeResult.map(r => (
-                <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', color: r.ok ? 'var(--success)' : 'var(--danger)' }}>
+                <div key={r.name} className={`row row--between probe-line ${r.ok ? 'probe-line--ok' : 'probe-line--fail'}`}>
                   <span>{r.ok ? '✓' : '✕'} {r.name}</span>
                   <span>{r.ok ? `${r.ms}ms` : '不可用 / 超时'}</span>
                 </div>
@@ -308,6 +301,8 @@ export default function SettingsPage({
         </section>
 
         {result && <div className={`alert ${result.ok ? 'alert--success' : 'alert--error'}`}>{result.msg}</div>}
+
+        {initial && <ActionRunsPanel config={initial} />}
 
         <div className="settings-actions">
           <button className="btn btn--primary" onClick={handleSave}>保存并进入</button>
@@ -319,7 +314,7 @@ export default function SettingsPage({
 
         {/* P0-1：退出当前仓库，清除其本机加密凭据 */}
         {initial && !addingNew && onLogout && (
-          <div style={{ marginTop: 'var(--space-6)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border)' }}>
+          <div className="settings-logout">
             <button
               className="btn btn--ghost"
               style={{ color: 'var(--error, #e5484d)' }}

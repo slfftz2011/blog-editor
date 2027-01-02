@@ -7,6 +7,7 @@ import { repoId } from '../lib/storage'
 import { useToast } from '../lib/toast'
 import { Spinner } from '../components/Spinner'
 import { DeletePostDialog, PostImageCandidate } from '../components/DeletePostDialog'
+import ActionRunsPanel from '../components/ActionRunsPanel'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { 
   faImage, faPen, faXmark, faGear, 
@@ -172,7 +173,7 @@ export default function FileListPage({
             <h1 className="page-title">文章列表</h1>
             <p className="page-subtitle">{config.owner}/{config.repo} @ {config.branch}</p>
           </div>
-          <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <div className="row">
             {repoCount > 1 && (
               <button className="btn btn--outline" onClick={onOpenSettings} title="切换或管理已保存的仓库">
                 <FontAwesomeIcon icon={faGear} style={{ marginRight: 4 }} /> 切换仓库
@@ -202,7 +203,11 @@ export default function FileListPage({
           </div>
         </header>
 
-        <div className="field" style={{ marginTop: 'var(--space-5)', marginBottom: 'var(--space-4)' }}>
+        <div style={{ marginTop: 'var(--space-4)' }}>
+          <ActionRunsPanel config={config} compact onOpenDetails={onOpenSettings} />
+        </div>
+
+        <div className="field" style={{ marginBottom: 'var(--space-4)' }}>
           <input 
             type="search" 
             className="input" 

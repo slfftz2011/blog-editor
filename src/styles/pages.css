@@ -533,3 +533,111 @@
   padding: var(--space-2);
   text-align: center;
 }
+/* ---------- Actions 构建状态（P2-9） ---------- */
+.action-strip {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font-size: var(--text-xs);
+}
+.action-strip--muted { color: var(--text-secondary); }
+.action-strip__name {
+  flex: 1; min-width: 0; font-weight: 500; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.action-strip__meta { color: var(--text-secondary); white-space: nowrap; }
+.action-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  white-space: nowrap; flex-shrink: 0;
+}
+.action-badge--success { background: var(--success-soft); color: var(--success); }
+.action-badge--error { background: var(--danger-soft); color: var(--danger); }
+.action-badge--warning { background: var(--warning-soft); color: var(--warning); }
+.action-badge--info { background: var(--accent-soft); color: var(--accent); }
+.action-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: var(--space-2);
+}
+.action-run {
+  padding: var(--space-3); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface);
+}
+.action-run__top {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+}
+.action-run__name {
+  flex: 1; min-width: 0; text-align: left; background: none; border: none;
+  padding: 0; cursor: pointer; font-size: var(--text-sm); font-weight: 500;
+  color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.action-run__meta { color: var(--text-secondary); font-size: var(--text-xs); white-space: nowrap; }
+.action-run__sub {
+  margin-top: 4px; font-size: var(--text-xs); color: var(--text-tertiary);
+}
+
+/* ---------- 样式收敛：通用行布局与弹窗骨架（P2-13） ---------- */
+.row {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+}
+.row--between { justify-content: space-between; }
+.row__grow { flex: 1; min-width: 0; }
+
+.modal-card--sheet {
+  max-width: 480px; padding: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.modal-card__headbar {
+  padding: var(--space-5); border-bottom: 1px solid var(--border);
+}
+.modal-card__headbar .modal-card__title { margin-bottom: 4px; }
+.modal-card__body { flex: 1; overflow-y: auto; padding: var(--space-5); }
+.modal-card__body > .alert { margin-bottom: var(--space-4); }
+.modal-card__footbar {
+  padding: var(--space-4); border-top: 1px solid var(--border);
+  display: flex; justify-content: flex-end; gap: var(--space-2);
+}
+.meta-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.meta-chip {
+  background: var(--surface-hover); padding: 4px 8px;
+  border-radius: var(--radius-sm); font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.meta-chip__remove {
+  background: none; border: none; color: var(--text-tertiary);
+  cursor: pointer; padding: 0; display: inline-flex;
+}
+.meta-custom {
+  margin-top: var(--space-6); border-top: 1px dashed var(--border);
+  padding-top: var(--space-4);
+}
+.meta-custom__title { margin-bottom: var(--space-3); }
+
+/* 设置页收敛后的布局类 */
+.stack { display: flex; flex-direction: column; gap: var(--space-2); }
+.repo-slot {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.repo-slot--active { border-color: var(--accent); background: var(--accent-soft); }
+.repo-slot__name { font-size: var(--text-sm); font-weight: 400; }
+.repo-slot--active .repo-slot__name { font-weight: 600; }
+.onboarding-banner {
+  margin-bottom: var(--space-5);
+  background: var(--accent-soft); color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.checkbox-row {
+  gap: 8px; margin-top: var(--space-2);
+  font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer;
+}
+.probe-list { margin-top: var(--space-2); display: flex; flex-direction: column; gap: 4px; }
+.probe-line { font-size: var(--text-xs); }
+.probe-line--ok { color: var(--success); }
+.probe-line--fail { color: var(--danger); }
+.settings-logout {
+  margin-top: var(--space-6); padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}

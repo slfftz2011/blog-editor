@@ -17,7 +17,7 @@ export const defaultConfig: RepoConfig = {
   branch: 'dev',
   token: '',
   postsPath: 'source/_posts',
-  imageDir: 'source/img',
+  imageDir: 'source/images',
   imageUrlPrefix: '/img',
   pagesBaseUrl: '',
   root: '/',

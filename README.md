@@ -14,12 +14,15 @@
 - **破坏性操作保护**：覆盖仓库前自动创建备份分支并需手动输入仓库名确认。
 - **一键建站 / 设置同步**：可从 `_config.yml` 自动补全路径，支持创建 Hexo 仓库与部署工作流。
 - **图片加载兜底**：优先博客 Pages 地址 → 直连 GitHub raw → 自动尝试实测可用的代理；可在设置中关闭兜底或配置自定义代理，并一键检测链路可用性。
+- **Front-matter 属性编辑**：使用标准 YAML 解析与序列化，支持嵌套字段、多行文本与转义，保留未知自定义字段；YAML 有误时提示且不破坏正文。
+- **原子重命名**：通过 Git Data API 在单次提交内完成重命名，避免中途失败留下重复文件，并阻止覆盖已存在的目标文件。
+- **Actions 构建状态**：文章列表显示最近一次构建状态与耗时，设置页可查看最近 6 次运行记录（需 PAT 开启 Actions 只读权限）。
 - **更新检查**：「关于」页可对比 GitHub Latest Release 并提示升级。
 
 ## 权限与隐私
 
 - 使用 **Fine-grained PAT**，令牌按仓库通过 Web Crypto（AES-GCM + PBKDF2 + 设备随机 salt）加密保存在本机，主配置不落明文；「设置 → 退出当前仓库并清除其凭据」可单独清除。
-- 日常写作仅需勾选目标仓库的 `Contents` + `Workflow`；一键建站另需 `Administration` + `Pages`。建议设置 token 过期时间并限定单仓库。
+- 日常写作仅需勾选目标仓库的 `Contents` + `Workflow`；一键建站另需 `Administration` + `Pages`；查看 Actions 构建状态需 `Actions`（只读，可选）。建议设置 token 过期时间并限定单仓库。
 - 图片默认直连 `raw.githubusercontent.com`。直连失败时才按序尝试内置兜底代理；关闭该开关后完全不请求任何第三方中转。文章中的 Markdown 链接不会被改写为代理地址。
 
 ## 开发与测试
@@ -27,7 +30,7 @@
 ```bash
 npm install
 npm run dev      # 本地开发
-npm test         # 核心库单元测试（版本码、图片路径、资源体检）
+npm test         # 核心库单元测试（版本码、图片路径、资源体检、Front-matter、原子重命名、Actions、多仓库）
 npm run build    # tsc -b && vite build
 ```
 

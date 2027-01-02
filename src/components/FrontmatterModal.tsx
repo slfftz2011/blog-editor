@@ -1,71 +1,13 @@
 import { useState, useEffect } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
+import { parseFrontmatter, stringifyFrontmatter, fieldValue, arrayValue } from '../lib/frontmatter'
 
 interface Props {
   isOpen: boolean
   content: string
   onClose: () => void
   onSave: (newContent: string) => void
-}
-
-function extractFrontmatter(content: string) {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
-  if (!match) return { meta: {}, body: content }
-
-  const yamlStr = match[1]
-  const body = content.slice(match[0].length)
-  const meta: Record<string, any> = {}
-
-  const lines = yamlStr.split(/\r?\n/)
-  let currentKey: string | null = null
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (!line.trim()) continue
-
-    if (line.trim().startsWith('- ')) {
-      if (currentKey) {
-        if (!Array.isArray(meta[currentKey])) meta[currentKey] = []
-        meta[currentKey].push(line.trim().slice(2).trim())
-      }
-      continue
-    }
-
-    const idx = line.indexOf(':')
-    if (idx > -1 && (line[0] !== ' ' && line[0] !== '\t')) {
-      const key = line.slice(0, idx).trim()
-      const rawVal = line.slice(idx + 1).trim()
-      currentKey = key
-
-      let parsedVal: string | string[] = rawVal
-      if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
-        parsedVal = rawVal.slice(1, -1).split(',').map((s: string) => s.trim()).filter(Boolean)
-      } else if (rawVal !== '') {
-        if ((rawVal.startsWith('"') && rawVal.endsWith('"')) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
-          parsedVal = rawVal.slice(1, -1)
-        }
-      }
-      meta[key] = parsedVal
-    }
-  }
-  return { meta, body }
-}
-
-function buildContent(meta: Record<string, any>, body: string) {
-  let yaml = '---\n'
-  Object.entries(meta).forEach(([k, v]) => {
-    if (v === undefined || v === null || v === '') return
-    if (Array.isArray(v)) {
-      if (v.length === 0) return
-      yaml += `${k}:\n`
-      v.forEach(item => yaml += `  - ${item}\n`)
-    } else {
-      yaml += `${k}: ${v}\n`
-    }
-  })
-  yaml += '---\n'
-  return yaml + body.trimStart()
 }
 
 const PRESET_FIELDS = [
@@ -79,18 +21,20 @@ const PRESET_FIELDS = [
 export default function FrontmatterModal({ isOpen, content, onClose, onSave }: Props) {
   const [meta, setMeta] = useState<Record<string, any>>({})
   const [body, setBody] = useState('')
+  const [parseError, setParseError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isOpen) return
-    const res = extractFrontmatter(content)
+    const res = parseFrontmatter(content)
     setMeta(res.meta)
     setBody(res.body)
+    setParseError(res.error || null)
   }, [isOpen, content])
 
   if (!isOpen) return null
 
   function handleSave() {
-    onSave(buildContent(meta, body))
+    onSave(stringifyFrontmatter(meta, body))
     onClose()
   }
 
@@ -101,37 +45,37 @@ export default function FrontmatterModal({ isOpen, content, onClose, onSave }: P
   // 处理 Tags 和 Categories 的添加/删除
   const handleAddTag = (key: string, val: string) => {
     if (!val.trim()) return
-    const arr = Array.isArray(meta[key]) ? meta[key] : (meta[key] ? [meta[key]] : [])
+    const arr = arrayValue(meta[key])
     if (!arr.includes(val.trim())) {
       handleChange(key, [...arr, val.trim()])
     }
   }
   const handleRemoveTag = (key: string, index: number) => {
-    const arr = Array.isArray(meta[key]) ? meta[key] : []
-    handleChange(key, arr.filter((_: any, i: number) => i !== index))
+    const arr = arrayValue(meta[key])
+    handleChange(key, arr.filter((_: string, i: number) => i !== index))
   }
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.5)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16
-    }}>
-      <div style={{
-        background: 'var(--surface)', borderRadius: 'var(--radius-lg)', width: '100%', maxWidth: 480, maxHeight: '90vh',
-        display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)'
-      }}>
-        <div style={{ padding: 'var(--space-5)', borderBottom: '1px solid var(--border)' }}>
-          <h2 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>文章属性</h2>
-          <p className="text-xs text-secondary" style={{ marginTop: 4 }}>可视化配置 Front-matter</p>
+    <div
+      className="modal-backdrop"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div className="modal-card modal-card--sheet" role="dialog" aria-modal="true" aria-label="文章属性">
+        <div className="modal-card__headbar">
+          <h2 className="modal-card__title">文章属性</h2>
+          <p className="text-xs text-secondary">可视化配置 Front-matter</p>
         </div>
-        
-        <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
+
+        <div className="modal-card__body">
+          {parseError && <div className="alert alert--error">{parseError}</div>}
           {PRESET_FIELDS.map(field => (
             <div className="field" key={field.key}>
               <label className="field__label">{field.label}</label>
               <input 
                 className="input" 
-                value={meta[field.key] || ''} 
+                value={fieldValue(meta[field.key])} 
                 onChange={e => handleChange(field.key, e.target.value)} 
                 placeholder={field.placeholder} 
               />
@@ -140,18 +84,15 @@ export default function FrontmatterModal({ isOpen, content, onClose, onSave }: P
 
           {/* 渲染 Tags 和 Categories 作为可视化标签 */}
           {['tags', 'categories'].map(key => {
-            const arr = Array.isArray(meta[key]) ? meta[key] : (meta[key] ? [meta[key]] : [])
+            const arr = arrayValue(meta[key])
             return (
               <div className="field" key={key}>
                 <label className="field__label">{key === 'tags' ? '标签 (tags)' : '分类 (categories)'}</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                <div className="meta-chips">
                   {arr.map((t: string, i: number) => (
-                    <span key={i} style={{
-                      background: 'var(--surface-hover)', padding: '4px 8px', borderRadius: 'var(--radius-sm)',
-                      fontSize: 13, display: 'flex', alignItems: 'center', gap: 6
-                    }}>
+                    <span key={i} className="meta-chip">
                       {t}
-                      <button style={{ background: 'none', border: 'none', color: 'var(--text-tertiary)', cursor: 'pointer', padding: 0 }} onClick={() => handleRemoveTag(key, i)}>
+                      <button type="button" className="meta-chip__remove" onClick={() => handleRemoveTag(key, i)} aria-label={`移除 ${t}`}>
                         <FontAwesomeIcon icon={faXmark} />
                       </button>
                     </span>
@@ -172,14 +113,14 @@ export default function FrontmatterModal({ isOpen, content, onClose, onSave }: P
             )
           })}
 
-          <div style={{ marginTop: 'var(--space-6)', borderTop: '1px dashed var(--border)', paddingTop: 'var(--space-4)' }}>
-            <h3 className="text-sm" style={{ marginBottom: 'var(--space-3)' }}>其他自定义字段</h3>
+          <div className="meta-custom">
+            <h3 className="meta-custom__title">其他自定义字段</h3>
             {Object.entries(meta).map(([k, v]) => {
               if (PRESET_FIELDS.some(f => f.key === k) || k === 'tags' || k === 'categories') return null
               return (
                 <div className="field" key={k}>
                   <label className="field__label">{k}</label>
-                  <input className="input" value={Array.isArray(v) ? v.join(', ') : v} onChange={e => handleChange(k, e.target.value)} />
+                  <input className="input" value={fieldValue(v)} onChange={e => handleChange(k, e.target.value)} />
                 </div>
               )
             })}
@@ -195,7 +136,7 @@ export default function FrontmatterModal({ isOpen, content, onClose, onSave }: P
           </div>
         </div>
 
-        <div style={{ padding: 'var(--space-4)', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <div className="modal-card__footbar">
           <button className="btn btn--ghost" onClick={onClose}>取消</button>
           <button className="btn btn--primary" onClick={handleSave}>应用修改</button>
         </div>

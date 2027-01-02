@@ -1,10 +1,21 @@
 import type { RepoConfig, FileItem } from '../types'
 import type { ThemeOption } from '../data/themes'
 import { rawFileBase } from './imagePaths'
+import { defaultConfig } from './storage'
 
 const API = 'https://api.github.com'
 
-function headers(token: string): Record<string, string> {
+/** 路径分段编码，兼容中文、#、? 等字符 */
+function encodeRepoPath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/')
+}
+
+/** Git ref 路径编码，保留分支名中的层级斜杠 */
+function encodeRef(branch: string): string {
+  return branch.split('/').map(encodeURIComponent).join('/')
+}
+
+export function headers(token: string): Record<string, string> {
   const safeToken = token.replace(/[^\x20-\x7E]/g, '').trim()
   return {
     Authorization: `Bearer ${safeToken}`,
@@ -362,39 +373,73 @@ export async function deleteFile(cfg: RepoConfig, path: string, message: string)
   await handle(delRes)
 }
 
+/**
+ * P2-11: 原子重命名——通过 Git Data API 在单次提交中同时删除旧路径、复用原 blob 指向新路径。
+ * 避免旧版「先建后删」中途失败留下重复文件；目标已存在或分支并发更新时直接中止，不产生半完成状态。
+ */
 export async function renameFile(
   cfg: RepoConfig,
   oldPath: string,
   newPath: string,
   message: string,
 ): Promise<void> {
-  // 1. 获取旧文件内容和 SHA
-  const oldUrl = `${API}/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(oldPath)}?ref=${cfg.branch}`
-  const getRes = await fetch(oldUrl, { headers: headers(cfg.token) })
-  await handle(getRes)
-  const oldData = await getRes.json()
+  const base = `${API}/repos/${cfg.owner}/${cfg.repo}`
+  const auth = headers(cfg.token)
 
-  // 2. 在新路径创建文件
-  const newUrl = `${API}/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(newPath)}`
-  const putRes = await fetch(newUrl, {
-    method: 'PUT',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
+  // 1. 获取分支当前指向的 commit 与其 tree
+  const refRes = await fetch(`${base}/git/ref/heads/${encodeRef(cfg.branch)}`, { headers: auth })
+  await handle(refRes)
+  const parentSha: string | undefined = (await refRes.json()).object?.sha
+  if (!parentSha) throw new Error('无法获取分支最新提交，请刷新后重试')
+
+  const commitRes = await fetch(`${base}/git/commits/${parentSha}`, { headers: auth })
+  await handle(commitRes)
+  const baseTreeSha: string | undefined = (await commitRes.json()).tree?.sha
+  if (!baseTreeSha) throw new Error('无法获取分支目录树，请刷新后重试')
+
+  // 2. 读取旧文件 blob SHA，并确认新路径未被占用（不静默覆盖他人文件）
+  const getRes = await fetch(`${base}/contents/${encodeRepoPath(oldPath)}?ref=${encodeURIComponent(cfg.branch)}`, { headers: auth })
+  await handle(getRes)
+  const blobSha: string | undefined = (await getRes.json()).sha
+  if (!blobSha) throw new Error('无法读取原文件 SHA，请刷新后重试')
+
+  const targetRes = await fetch(`${base}/contents/${encodeRepoPath(newPath)}?ref=${encodeURIComponent(cfg.branch)}`, { headers: auth })
+  if (targetRes.ok) throw new Error(`目标文件已存在：${newPath}，请换一个文件名`)
+  if (targetRes.status !== 404) await handle(targetRes)
+
+  // 3. 单次 Tree + Commit：删除旧路径（sha:null）并复用原 blob 创建新路径
+  const treeRes = await fetch(`${base}/git/trees`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message,
-      content: oldData.content, // GitHub 返回的已经是 base64，直接用
-      branch: cfg.branch,
+      base_tree: baseTreeSha,
+      tree: [
+        { path: oldPath, mode: '100644', type: 'blob', sha: null },
+        { path: newPath, mode: '100644', type: 'blob', sha: blobSha },
+      ],
     }),
   })
-  await handle(putRes)
+  await handle(treeRes)
+  const newTreeSha: string = (await treeRes.json()).sha
 
-  // 3. 删除旧文件
-  const delUrl = `${API}/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(oldPath)}`
-  const delRes = await fetch(delUrl, {
-    method: 'DELETE',
-    headers: { ...headers(cfg.token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, sha: oldData.sha, branch: cfg.branch }),
+  const createCommitRes = await fetch(`${base}/git/commits`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, tree: newTreeSha, parents: [parentSha] }),
   })
-  await handle(delRes)
+  await handle(createCommitRes)
+  const newCommitSha: string = (await createCommitRes.json()).sha
+
+  // 4. 非 force 前移分支指针；期间若远端有新提交则返回 422，交由 ConflictError 引导刷新
+  const patchRes = await fetch(`${base}/git/refs/heads/${encodeRef(cfg.branch)}`, {
+    method: 'PATCH',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sha: newCommitSha, force: false }),
+  })
+  if (patchRes.status === 422) {
+    throw new ConflictError('重命名冲突：远端分支在操作中已更新，请刷新列表后重试')
+  }
+  await handle(patchRes)
 }
 
 export interface ImageItem {
@@ -436,7 +481,12 @@ export async function listImages(cfg: RepoConfig): Promise<ImageItem[]> {
 }
 
 export async function fetchHexoConfig(cfg: RepoConfig): Promise<{ root: string, postsPath: string, imageDir: string }> {
-  const defaults = { root: '/', postsPath: 'source/_posts', imageDir: 'source/img' }
+  // P2-11: 默认值与 storage.defaultConfig 共用，避免「自动补全」和「初始默认」两套口径
+  const defaults = {
+    root: defaultConfig.root,
+    postsPath: defaultConfig.postsPath,
+    imageDir: defaultConfig.imageDir,
+  }
   try {
     const url = `${API}/repos/${cfg.owner}/${cfg.repo}/contents/_config.yml?ref=${cfg.branch}`
     const res = await fetch(url, { headers: headers(cfg.token) })

@@ -39,16 +39,29 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        // 依赖含 KaTeX/Mermaid/yaml 等，主包可能超过 Workbox 默认 2MiB 上限
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [
           {
+            // P2-13: 构建状态/耗时要求实时，绕过缓存直接请求
+            urlPattern: /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/actions\/runs/i,
+            method: 'GET',
+            handler: 'NetworkOnly'
+          },
+          {
+            // P2-13: 仅缓存 GET，且将 GitHub API 缓存从 1 天缩短到 5 分钟，
+            // 避免切换仓库或他人提交后读到过期列表 / 旧 SHA；弱网 5 秒后回退缓存
             urlPattern: /^https:\/\/api\.github\.com\/.*/i,
+            method: 'GET',
             handler: 'NetworkFirst',
             options: {
               cacheName: 'github-api-cache',
+              networkTimeoutSeconds: 5,
               expiration: {
                 maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24 // 1天
-              }
+                maxAgeSeconds: 60 * 5
+              },
+              cacheableResponse: { statuses: [0, 200] }
             }
           }
         ]
