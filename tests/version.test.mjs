@@ -36,6 +36,6 @@ test('isNewer 不误判同版与旧版', () => {
 
 test('package.json 版本号与发布目标一致', () => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-  assert.equal(pkg.version, '0.4.0-rc-1')
+  assert.equal(pkg.version, '0.4.0')
   assert.ok(pkg.scripts.test)
 })
